@@ -7,6 +7,7 @@ import {
   verifySuriixSignature,
   verifySuriixTimestamp,
 } from "@/lib/integrations/suriix";
+import { checkRateLimit } from "@/lib/integrations/rate-limit";
 
 /**
  * Server-to-Server integration receiver for Suriix.com central platform events.
@@ -16,6 +17,15 @@ import {
  * - Enforces durable idempotency via IntegrationInboxEvent.eventId.
  */
 export async function POST(request: Request) {
+  const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const rl = checkRateLimit(`suriix-events:${ipAddress}`, 120, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, code: "RATE_LIMITED", error: "Too many integration requests." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, code: "DATABASE_NOT_CONFIGURED", error: "Database is not configured." },
@@ -82,7 +92,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-  const result = await processSuriixIntegrationEvent(parsed.data, prisma, { ipAddress });
+  const result = await processSuriixIntegrationEvent(parsed.data, prisma, {
+    ipAddress: ipAddress === "unknown" ? null : ipAddress,
+  });
   return NextResponse.json(result.body, { status: result.httpStatus });
 }

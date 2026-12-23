@@ -13,10 +13,14 @@ import { z } from "zod";
 import { hashPassword } from "@/lib/auth/password";
 
 export const SURIIX_EVENT_TYPES = [
+  "CLINIC_CREATE",
   "SUBSCRIPTION_APPROVED",
+  "PLAN_CHANGED",
   "SUBSCRIPTION_RENEWED",
   "SUBSCRIPTION_SUSPENDED",
+  "SUBSCRIPTION_EXPIRED",
   "SUBSCRIPTION_CANCELLED",
+  "SUBSCRIPTION_SYNC",
 ] as const;
 
 export type SuriixEventType = (typeof SURIIX_EVENT_TYPES)[number];
@@ -291,8 +295,12 @@ export async function processSuriixIntegrationEvent(
   }
 
   try {
-    const outcome = await db.$transaction(async (tx) => {
-      if (event.eventType === "SUBSCRIPTION_APPROVED") {
+    const outcome = await db.$transaction(
+      async (tx) => {
+      if (
+        event.eventType === "SUBSCRIPTION_APPROVED" ||
+        event.eventType === "CLINIC_CREATE"
+      ) {
         if (!event.customer) {
           throw new IntegrationConflictError(
             "MISSING_CUSTOMER",
@@ -626,6 +634,205 @@ export async function processSuriixIntegrationEvent(
         };
       }
 
+      if (event.eventType === "PLAN_CHANGED") {
+        const rawPlanCode = (event.plan?.code || "").trim().toLowerCase();
+        if (!rawPlanCode) {
+          throw new IntegrationConflictError(
+            "MISSING_PLAN",
+            "PLAN_CHANGED requires plan.code."
+          );
+        }
+        const nextPlan = await tx.plan.findFirst({
+          where: { code: { equals: rawPlanCode, mode: "insensitive" } },
+        });
+        if (!nextPlan) {
+          throw new IntegrationConflictError(
+            "PLAN_NOT_FOUND",
+            `No matching plan found in Suriix Clinic for code '${rawPlanCode}'.`
+          );
+        }
+
+        const billingCycle = mapBillingCycle(
+          event.subscription.billingCycle || event.plan?.billingCycle,
+          event.subscription.durationDays || event.plan?.durationDays
+        );
+        const priceSnapshot = new Prisma.Decimal(
+          event.subscription.agreedPrice ??
+            event.plan?.price ??
+            Number(billingCycle === BillingCycle.YEARLY ? nextPlan.yearlyPrice : nextPlan.monthlyPrice)
+        );
+        const currency = (
+          event.subscription.currency ||
+          event.plan?.currency ||
+          nextPlan.currency ||
+          "SAR"
+        )
+          .toUpperCase()
+          .slice(0, 10);
+
+        const updatedSub = await tx.subscription.update({
+          where: { id: existingSub.id },
+          data: {
+            planId: nextPlan.id,
+            billingCycle,
+            priceSnapshot,
+            currency,
+            ...(event.subscription.endsAt
+              ? { endsAt: new Date(event.subscription.endsAt) }
+              : {}),
+            notes: event.subscription.notes ?? existingSub.notes,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            clinicId: existingSub.clinicId,
+            action: "INTEGRATION_PLAN_CHANGED",
+            entityType: "Subscription",
+            entityId: updatedSub.id,
+            metadata: toPrismaJson({
+              eventId: event.eventId,
+              externalSubscriptionId: event.subscription.id,
+              previousPlanId: existingSub.planId,
+              newPlanCode: nextPlan.code,
+            }),
+            ipAddress,
+          },
+        });
+
+        return {
+          clinicId: existingSub.clinicId,
+          subscriptionId: updatedSub.id,
+          clinicSlug: existingSub.clinic.slug,
+          clinicStatus: existingSub.clinic.status,
+          subscriptionStatus: updatedSub.status,
+        };
+      }
+
+      if (event.eventType === "SUBSCRIPTION_SYNC") {
+        const statusRaw = (event.subscription.status || "").trim().toUpperCase();
+        const validSubStatuses = new Set<string>([
+          "TRIAL",
+          "ACTIVE",
+          "SUSPENDED",
+          "EXPIRED",
+          "CANCELLED",
+        ]);
+        const nextSubStatus = validSubStatuses.has(statusRaw)
+          ? (statusRaw as SubscriptionStatus)
+          : existingSub.status;
+
+        let nextPlanId = existingSub.planId;
+        if (event.plan?.code) {
+          const foundPlan = await tx.plan.findFirst({
+            where: { code: { equals: event.plan.code.trim().toLowerCase(), mode: "insensitive" } },
+          });
+          if (foundPlan) nextPlanId = foundPlan.id;
+        }
+
+        const updatedSub = await tx.subscription.update({
+          where: { id: existingSub.id },
+          data: {
+            planId: nextPlanId,
+            status: nextSubStatus,
+            ...(event.subscription.startsAt
+              ? { startsAt: new Date(event.subscription.startsAt) }
+              : {}),
+            ...(event.subscription.endsAt
+              ? { endsAt: new Date(event.subscription.endsAt) }
+              : {}),
+            ...(event.subscription.agreedPrice !== undefined
+              ? { priceSnapshot: new Prisma.Decimal(event.subscription.agreedPrice) }
+              : {}),
+            ...(event.subscription.currency
+              ? { currency: event.subscription.currency.toUpperCase().slice(0, 10) }
+              : {}),
+            ...(event.subscription.notes !== undefined
+              ? { notes: event.subscription.notes }
+              : {}),
+          },
+        });
+
+        const nextClinicStatus =
+          nextSubStatus === SubscriptionStatus.ACTIVE ||
+          nextSubStatus === SubscriptionStatus.TRIAL
+            ? ClinicStatus.ACTIVE
+            : ClinicStatus.SUSPENDED;
+
+        const updatedClinic = await tx.clinic.update({
+          where: { id: existingSub.clinicId },
+          data: { status: nextClinicStatus },
+        });
+
+        if (nextClinicStatus === ClinicStatus.SUSPENDED) {
+          await tx.session.updateMany({
+            where: { revokedAt: null, user: { clinicId: existingSub.clinicId } },
+            data: { revokedAt: now },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            clinicId: existingSub.clinicId,
+            action: "INTEGRATION_SUBSCRIPTION_SYNCED",
+            entityType: "Subscription",
+            entityId: updatedSub.id,
+            metadata: toPrismaJson({
+              eventId: event.eventId,
+              externalSubscriptionId: event.subscription.id,
+              subscriptionStatus: nextSubStatus,
+              clinicStatus: nextClinicStatus,
+            }),
+            ipAddress,
+          },
+        });
+
+        return {
+          clinicId: updatedClinic.id,
+          subscriptionId: updatedSub.id,
+          clinicSlug: updatedClinic.slug,
+          clinicStatus: updatedClinic.status,
+          subscriptionStatus: updatedSub.status,
+        };
+      }
+
+      if (event.eventType === "SUBSCRIPTION_EXPIRED") {
+        const updatedSub = await tx.subscription.update({
+          where: { id: existingSub.id },
+          data: { status: SubscriptionStatus.EXPIRED },
+        });
+        const updatedClinic = await tx.clinic.update({
+          where: { id: existingSub.clinicId },
+          data: { status: ClinicStatus.SUSPENDED },
+        });
+        await tx.session.updateMany({
+          where: { revokedAt: null, user: { clinicId: existingSub.clinicId } },
+          data: { revokedAt: now },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            clinicId: existingSub.clinicId,
+            action: "INTEGRATION_SUBSCRIPTION_EXPIRED",
+            entityType: "Subscription",
+            entityId: updatedSub.id,
+            metadata: toPrismaJson({
+              eventId: event.eventId,
+              externalSubscriptionId: event.subscription.id,
+            }),
+            ipAddress,
+          },
+        });
+
+        return {
+          clinicId: updatedClinic.id,
+          subscriptionId: updatedSub.id,
+          clinicSlug: updatedClinic.slug,
+          clinicStatus: updatedClinic.status,
+          subscriptionStatus: updatedSub.status,
+        };
+      }
+
       if (event.eventType === "SUBSCRIPTION_SUSPENDED") {
         const updatedSub = await tx.subscription.update({
           where: { id: existingSub.id },
@@ -634,6 +841,10 @@ export async function processSuriixIntegrationEvent(
         const updatedClinic = await tx.clinic.update({
           where: { id: existingSub.clinicId },
           data: { status: ClinicStatus.SUSPENDED },
+        });
+        await tx.session.updateMany({
+          where: { revokedAt: null, user: { clinicId: existingSub.clinicId } },
+          data: { revokedAt: now },
         });
 
         await tx.auditLog.create({
@@ -668,6 +879,10 @@ export async function processSuriixIntegrationEvent(
         where: { id: existingSub.clinicId },
         data: { status: ClinicStatus.SUSPENDED },
       });
+      await tx.session.updateMany({
+        where: { revokedAt: null, user: { clinicId: existingSub.clinicId } },
+        data: { revokedAt: now },
+      });
 
       await tx.auditLog.create({
         data: {
@@ -690,7 +905,9 @@ export async function processSuriixIntegrationEvent(
         clinicStatus: updatedClinic.status,
         subscriptionStatus: updatedSub.status,
       };
-    });
+      },
+      { maxWait: 10_000, timeout: 20_000 }
+    );
 
     await db.integrationInboxEvent.update({
       where: { eventId: event.eventId },

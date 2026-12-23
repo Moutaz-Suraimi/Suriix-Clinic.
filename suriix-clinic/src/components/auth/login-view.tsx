@@ -1,15 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Languages, Moon, Sun, LockKeyhole, AlertCircle } from "lucide-react";
+import { Languages, Moon, Sun, LockKeyhole, AlertCircle, Clock } from "lucide-react";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { useApp } from "@/providers/app-providers";
+
+function useIdleReason(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("reason") === "idle",
+    () => false
+  );
+}
 
 export function LoginView() {
   const router = useRouter();
   const { theme, locale, toggleTheme, toggleLocale } = useApp();
+  const isIdleLogout = useIdleReason();
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -60,6 +69,11 @@ export function LoginView() {
         return;
       }
 
+      try {
+        window.localStorage.setItem("suriix-last-active-at", String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
       router.push(data.redirectTo || "/");
       router.refresh();
     } catch {
@@ -120,6 +134,20 @@ export function LoginView() {
               : "Sign in for clinic owners, doctors, and reception staff"}
           </p>
         </div>
+
+        {isIdleLogout && !error && (
+          <div
+            role="status"
+            className="mb-5 flex items-start gap-2.5 rounded-xl border border-accent-border bg-accent-soft px-3.5 py-3 text-xs leading-relaxed text-ink"
+          >
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-accent-ink" strokeWidth={1.6} />
+            <span>
+              {isAr
+                ? "تم تسجيل خروجك تلقائياً بعد 5 دقائق من الخروج أو عدم النشاط حمايةً لأمان الحساب. يرجى تسجيل الدخول مجدداً."
+                : "You were signed out automatically after 5 minutes of inactivity for your security. Please sign in again."}
+            </span>
+          </div>
+        )}
 
         {error && (
           <div

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+import { IdleSessionGuard } from "@/components/auth/idle-session-guard";
 
 interface AppShellProps {
   children: ReactNode;
@@ -35,6 +36,7 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen w-full bg-canvas text-ink">
+      <IdleSessionGuard loginPath="/login" />
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}

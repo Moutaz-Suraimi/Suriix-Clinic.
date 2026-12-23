@@ -4,6 +4,8 @@ import type { UserRole } from "@prisma/client";
 import { isDatabaseConfigured, prisma } from "@/lib/db/prisma";
 
 export const SESSION_COOKIE_NAME = "suriix_session";
+export const LAST_ACTIVE_COOKIE_NAME = "suriix_last_active";
+export const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_TTL_DAYS = 7;
 
 export interface AuthenticatedUser {
@@ -70,11 +72,25 @@ export async function setSessionCookie(rawToken: string, expiresAt: Date): Promi
     path: "/",
     expires: expiresAt,
   });
+  cookieStore.set(LAST_ACTIVE_COOKIE_NAME, String(Date.now()), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: expiresAt,
+  });
 }
 
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: new Date(0),
+  });
+  cookieStore.set(LAST_ACTIVE_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -101,6 +117,16 @@ export async function getCurrentSession(): Promise<ActiveSession | null> {
   const rawToken = await getRawSessionToken();
   if (!rawToken) {
     return null;
+  }
+
+  // Enforce 5-minute idle timeout server-side using the HttpOnly activity cookie.
+  const cookieStore = await cookies();
+  const lastActiveRaw = cookieStore.get(LAST_ACTIVE_COOKIE_NAME)?.value;
+  if (lastActiveRaw) {
+    const lastActive = Number(lastActiveRaw);
+    if (Number.isFinite(lastActive) && Date.now() - lastActive > IDLE_TIMEOUT_MS) {
+      return null;
+    }
   }
 
   const tokenHash = hashToken(rawToken);

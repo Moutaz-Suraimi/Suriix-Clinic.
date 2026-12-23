@@ -1,15 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, AlertCircle, Languages, Moon, Sun } from "lucide-react";
+import { ShieldCheck, AlertCircle, Languages, Moon, Sun, Clock } from "lucide-react";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { useApp } from "@/providers/app-providers";
+
+function useIdleReason(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("reason") === "idle",
+    () => false
+  );
+}
 
 export function AdminLoginView() {
   const router = useRouter();
   const { theme, locale, toggleTheme, toggleLocale } = useApp();
   const isAr = locale === "ar";
+  const isIdleLogout = useIdleReason();
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -47,6 +56,11 @@ export function AdminLoginView() {
         return;
       }
 
+      try {
+        window.localStorage.setItem("suriix-last-active-at", String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
       router.push("/admin");
       router.refresh();
     } catch {
@@ -105,6 +119,20 @@ export function AdminLoginView() {
               : "Authorized Suriix Clinic administrators only."}
           </p>
         </div>
+
+        {isIdleLogout && !error && (
+          <div
+            role="status"
+            className="mb-4 flex items-start gap-2 rounded-xl border border-accent-border bg-accent-soft px-3 py-2.5 text-xs leading-relaxed text-ink"
+          >
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-accent-ink" strokeWidth={1.6} />
+            <span>
+              {isAr
+                ? "تم إغلاق جلسة الإدارة تلقائياً بعد 5 دقائق من الخروج أو عدم النشاط. يرجى تسجيل الدخول مجدداً."
+                : "Your admin session expired after 5 minutes of inactivity. Please sign in again."}
+            </span>
+          </div>
+        )}
 
         {error && (
           <div
