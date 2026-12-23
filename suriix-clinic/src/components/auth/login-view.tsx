@@ -27,12 +27,13 @@ export function LoginView() {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, portal: "clinic" }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         message?: string;
+        redirectTo?: string;
         user?: { role?: string };
       };
 
@@ -59,11 +60,7 @@ export function LoginView() {
         return;
       }
 
-      if (data.user?.role === "SUPER_ADMIN") {
-        router.push("/admin");
-      } else {
-        router.push("/");
-      }
+      router.push(data.redirectTo || "/");
       router.refresh();
     } catch {
       setError(
@@ -119,8 +116,8 @@ export function LoginView() {
           </h1>
           <p className="text-sm text-ink-secondary">
             {isAr
-              ? "مخصص لإدارة Suriix ومالكي العيادات والأطباء وموظفي الاستقبال"
-              : "For Suriix admins, clinic owners, doctors, and reception staff"}
+              ? "بوابة دخول مالكي العيادات والأطباء وموظفي الاستقبال"
+              : "Sign in for clinic owners, doctors, and reception staff"}
           </p>
         </div>
 

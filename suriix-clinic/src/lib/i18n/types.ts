@@ -12,6 +12,7 @@ export interface Dictionary {
     overview: string;
     patients: string;
     doctors: string;
+    staff: string;
     appointments: string;
     queue: string;
     prescriptions: string;

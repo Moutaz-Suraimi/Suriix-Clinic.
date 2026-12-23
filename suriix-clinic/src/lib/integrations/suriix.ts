@@ -459,7 +459,7 @@ export async function processSuriixIntegrationEvent(
 
         // Resolve plan by code (case-insensitive), falling back to basic.
         const rawPlanCode = (event.plan?.code || "basic").trim().toLowerCase();
-        let plan =
+        const plan =
           (await tx.plan.findFirst({
             where: { code: { equals: rawPlanCode, mode: "insensitive" } },
           })) ||

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -12,6 +13,7 @@ import {
   ReceiptText,
   BarChart3,
   Settings,
+  ShieldCheck,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -27,6 +29,7 @@ interface NavItem {
     | "overview"
     | "patients"
     | "doctors"
+    | "staff"
     | "appointments"
     | "queue"
     | "prescriptions"
@@ -46,6 +49,7 @@ const NAV_GROUPS: NavGroup[] = [
     groupKey: "workspace",
     items: [
       { href: "/", labelKey: "overview", icon: LayoutDashboard },
+      { href: "/staff", labelKey: "staff", icon: ShieldCheck },
       { href: "/settings", labelKey: "settings", icon: Settings },
     ],
   },
@@ -75,6 +79,26 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+interface SidebarPlanContext {
+  userRole: string;
+  userPermissions: string[];
+  clinicNameAr: string;
+  clinicNameEn: string | null;
+  planCode: string;
+  planNameAr: string;
+  planNameEn: string;
+  features: {
+    patients: boolean;
+    appointments: boolean;
+    prescriptions: boolean;
+    queue: boolean;
+    billing: boolean;
+    reports: boolean;
+    auditTrail: boolean;
+    multiBranch: boolean;
+  };
+}
+
 export function Sidebar({
   collapsed,
   onToggleCollapse,
@@ -82,7 +106,53 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const pathname = usePathname();
-  const { dict, dir } = useApp();
+  const { dict, dir, locale } = useApp();
+  const [planContext, setPlanContext] = useState<SidebarPlanContext | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/clinic/context")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.clinic || !data?.plan || !data?.user) return;
+        setPlanContext({
+          userRole: data.user.role,
+          userPermissions: Array.isArray(data.user.permissions)
+            ? data.user.permissions
+            : [],
+          clinicNameAr: data.clinic.nameAr,
+          clinicNameEn: data.clinic.nameEn,
+          planCode: data.plan.code,
+          planNameAr: data.plan.nameAr,
+          planNameEn: data.plan.nameEn,
+          features: data.plan.features,
+        });
+      })
+      .catch(() => {
+        // Fallback silently when unauthenticated or DB unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function isItemVisible(labelKey: NavItem["labelKey"]): boolean {
+    if (!planContext) return true;
+    const f = planContext.features;
+    const role = planContext.userRole;
+    const isOwner = role === "CLINIC_OWNER";
+    const isDoctor = role === "DOCTOR";
+    const isReception = role === "RECEPTIONIST";
+
+    if (labelKey === "staff" || labelKey === "settings") return isOwner;
+    if (labelKey === "prescriptions") return (isOwner || isDoctor) && f.prescriptions;
+    if (labelKey === "patients") return f.patients;
+    if (labelKey === "appointments") return f.appointments;
+    if (labelKey === "queue") return f.queue;
+    if (labelKey === "billing") return !isDoctor && f.billing;
+    if (labelKey === "reports") return !isReception && f.reports;
+    return true;
+  }
 
   const hiddenMobileTranslate =
     dir === "rtl" ? "translate-x-full lg:translate-x-0" : "-translate-x-full lg:translate-x-0";
@@ -127,14 +197,17 @@ export function Sidebar({
         </div>
 
         <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-5">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.groupKey} className="flex flex-col gap-1">
-              {!collapsed && (
-                <div className="mb-1.5 px-3 text-xs font-medium text-ink-muted">
-                  {dict.nav.groups[group.groupKey]}
-                </div>
-              )}
-              {group.items.map((item) => {
+          {NAV_GROUPS.map((group) => {
+            const visibleItems = group.items.filter((item) => isItemVisible(item.labelKey));
+            if (visibleItems.length === 0) return null;
+            return (
+              <div key={group.groupKey} className="flex flex-col gap-1">
+                {!collapsed && (
+                  <div className="mb-1.5 px-3 text-xs font-medium text-ink-muted">
+                    {dict.nav.groups[group.groupKey]}
+                  </div>
+                )}
+                {visibleItems.map((item) => {
                 const Icon = item.icon;
                 const isActive =
                   item.href === "/"
@@ -175,19 +248,30 @@ export function Sidebar({
                   </Link>
                 );
               })}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="border-t border-line p-3">
           {!collapsed && (
             <div className="mb-3 rounded-xl border border-line bg-surface px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-ink">{dict.brand.phaseTag}</span>
-                <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                <span className="truncate text-xs font-medium text-ink">
+                  {planContext
+                    ? locale === "ar"
+                      ? planContext.clinicNameAr
+                      : planContext.clinicNameEn || planContext.clinicNameAr
+                    : dict.brand.phaseTag}
+                </span>
+                <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                {dict.brand.demoTag}
+                {planContext
+                  ? locale === "ar"
+                    ? planContext.planNameAr
+                    : planContext.planNameEn
+                  : dict.brand.demoTag}
               </p>
             </div>
           )}

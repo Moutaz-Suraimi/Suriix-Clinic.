@@ -4,10 +4,12 @@ import { isDatabaseConfigured, prisma } from "@/lib/db/prisma";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { recordAuditLog } from "@/lib/auth/audit";
+import { getHomeRouteForUser } from "@/lib/auth/rbac";
 
 const loginSchema = z.object({
   username: z.string().trim().min(2).max(120),
   password: z.string().min(1).max(200),
+  portal: z.enum(["clinic", "admin"]).default("clinic"),
 });
 
 export async function POST(request: Request) {
@@ -39,7 +41,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { username, password } = parsed.data;
+  const { username, password, portal } = parsed.data;
   const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   const userAgent = request.headers.get("user-agent") ?? null;
 
@@ -59,7 +61,40 @@ export async function POST(request: Request) {
       action: "AUTH_LOGIN_FAILED",
       entityType: "User",
       entityId: user?.id ?? null,
-      metadata: { username },
+      metadata: { username, portal },
+      ipAddress,
+    });
+    return NextResponse.json(
+      { error: "INVALID_CREDENTIALS", message: "Invalid username or password." },
+      { status: 401 }
+    );
+  }
+
+  // Strictly separate clinic login portal from hidden Suriix admin portal.
+  // Always return generic 401 so account types cannot be enumerated.
+  if (portal === "clinic" && user.role === "SUPER_ADMIN") {
+    await recordAuditLog({
+      actorUserId: user.id,
+      action: "AUTH_PORTAL_MISMATCH",
+      entityType: "User",
+      entityId: user.id,
+      metadata: { portal },
+      ipAddress,
+    });
+    return NextResponse.json(
+      { error: "INVALID_CREDENTIALS", message: "Invalid username or password." },
+      { status: 401 }
+    );
+  }
+
+  if (portal === "admin" && user.role !== "SUPER_ADMIN") {
+    await recordAuditLog({
+      clinicId: user.clinicId,
+      actorUserId: user.id,
+      action: "AUTH_ADMIN_PORTAL_DENIED",
+      entityType: "User",
+      entityId: user.id,
+      metadata: { portal, role: user.role },
       ipAddress,
     });
     return NextResponse.json(
@@ -99,6 +134,7 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json({
+    redirectTo: getHomeRouteForUser({ role: user.role, permissions: user.permissions }),
     user: {
       id: user.id,
       username: user.username,

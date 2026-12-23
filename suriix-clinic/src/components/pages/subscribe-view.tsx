@@ -43,14 +43,14 @@ const PLANS: Array<{
   },
   {
     code: "enterprise",
-    nameAr: "Enterprise — المؤسسات",
-    nameEn: "Enterprise",
+    nameAr: "Enterprise — المؤسسات (قريباً)",
+    nameEn: "Enterprise (Coming soon)",
     priceMonthly: 999,
     priceYearly: 9990,
-    limitsAr: "حدود موسعة · قابلية تفعيل تعدد الفروع مستقبلاً",
-    limitsEn: "Expanded limits · optional multi-branch expansion",
-    descAr: "للمراكز الطبية الكبرى وفق احتياج مخصص.",
-    descEn: "For larger medical centers with tailored limits.",
+    limitsAr: "حدود موسعة · ميزات الفروع المتعددة قيد التطوير",
+    limitsEn: "Expanded limits · multi-branch features in development",
+    descAr: "للمراكز الطبية الكبرى وفق احتياج مخصص (غير مفعّلة بالكامل بعد).",
+    descEn: "For larger medical centers with tailored limits (not yet complete).",
   },
 ];
 

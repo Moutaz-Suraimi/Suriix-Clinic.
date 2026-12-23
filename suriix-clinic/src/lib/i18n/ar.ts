@@ -12,6 +12,7 @@ export const ar: Dictionary = {
     overview: "لوحة التحكم",
     patients: "المرضى",
     doctors: "الأطباء والفريق",
+    staff: "الموظفين والصلاحيات",
     appointments: "المواعيد",
     queue: "قائمة الانتظار",
     prescriptions: "الوصفات الطبية",

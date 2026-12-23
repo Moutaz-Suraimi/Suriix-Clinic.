@@ -11,6 +11,7 @@ import {
   Languages,
   UserCircle2,
   Settings,
+  LogIn,
   Info,
 } from "lucide-react";
 import { useApp } from "@/providers/app-providers";
@@ -220,6 +221,14 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                 >
                   <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.5} />
                   <span>{dict.topbar.menuItems.clinicSettings}</span>
+                </Link>
+                <Link
+                  href="/login"
+                  onClick={() => setProfileOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-ink-secondary transition-colors hover:bg-surface-raised hover:text-ink"
+                >
+                  <LogIn className="h-4 w-4 text-ink-muted" strokeWidth={1.5} />
+                  <span>{locale === "ar" ? "تسجيل الدخول" : "Sign in"}</span>
                 </Link>
               </div>
               <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-[11px] text-accent-ink">

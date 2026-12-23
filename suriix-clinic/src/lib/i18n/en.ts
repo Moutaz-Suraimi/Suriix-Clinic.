@@ -12,6 +12,7 @@ export const en: Dictionary = {
     overview: "Dashboard",
     patients: "Patients",
     doctors: "Doctors & Staff",
+    staff: "Staff & Permissions",
     appointments: "Appointments",
     queue: "Waiting Queue",
     prescriptions: "Prescriptions",
