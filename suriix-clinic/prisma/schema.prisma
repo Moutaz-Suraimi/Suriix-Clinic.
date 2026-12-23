@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CLINIC_OWNER
+  DOCTOR
+  RECEPTIONIST
+  STAFF
+}
+
+enum ClinicStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+  PENDING
+}
+
+model Clinic {
+  id                 String       @id @default(cuid())
+  slug               String       @unique
+  /// Central Suriix.com customer UUID (nullable for standalone/direct clinic signups).
+  externalCustomerId String?      @unique
+  nameAr             String
+  nameEn             String?
+  specialtyAr        String
+  specialtyEn        String?
+  addressAr          String?
+  addressEn          String?
+  phone              String?
+  email              String?
+  logoUrl            String?
+  workingDaysAr      String?
+  workingDaysEn      String?
+  workingHours       String?
+  status             ClinicStatus @default(ACTIVE)
+  /// Single-branch by default. Reserved for future Enterprise multi-branch activation.
+  multiBranchEnabled Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  users         User[]
+  auditLogs     AuditLog[]
+  patients      Patient[]
+  visits        MedicalVisit[]
+  prescriptions Prescription[]
+  queueEntries  QueueEntry[]
+  subscriptions Subscription[]
+
+  @@index([status])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  /// NULL strictly for platform-level SUPER_ADMIN accounts.
+  /// Every clinic user MUST belong to a Clinic for strict tenant isolation.
+  clinicId     String?
+  username     String    @unique
+  email        String?   @unique
+  fullName     String
+  passwordHash String
+  role         UserRole
+  /// Flexible clinic permissions (e.g. ["appointments", "patients", "billing", "reports", "settings"])
+  /// Enables small clinics to grant access without rigid admin hierarchies.
+  permissions  String[]  @default([])
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  clinic              Clinic?              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]           @relation("AuditActor")
+  doctorVisits        MedicalVisit[]       @relation("DoctorVisits")
+  doctorPrescriptions Prescription[]       @relation("DoctorPrescriptions")
+  approvedRx          Prescription[]       @relation("ApprovedPrescriptions")
+  rxRevisions         PrescriptionRevision[]
+  doctorQueueEntries  QueueEntry[]         @relation("DoctorQueue")
+
+  @@index([clinicId])
+  @@index([role])
+  @@index([clinicId, isActive])
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  /// SHA-256 hash of the opaque cookie token. Raw tokens are never stored in DB.
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  /// SHA-256 hash of the opaque reset token.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  /// NULL for platform-level Super Admin actions not scoped to one clinic.
+  clinicId    String?
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: SetNull)
+  actor  User?   @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action])
+}
+
+// ---------------------------------------------------------------------------
+// Stage 3: Patients, Visits & Electronic Prescriptions
+// ---------------------------------------------------------------------------
+
+enum PrescriptionStatus {
+  DRAFT
+  APPROVED
+  CANCELLED
+}
+
+model Patient {
+  id           String    @id @default(cuid())
+  clinicId     String
+  /// Reserved for optional future multi-branch expansion.
+  branchId     String?
+  fileCode     String
+  fullName     String
+  phone        String?
+  gender       String?
+  dateOfBirth  DateTime?
+  allergies    String?
+  notes        String?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  visits        MedicalVisit[]
+  prescriptions Prescription[]
+  queueEntries  QueueEntry[]
+
+  @@unique([clinicId, fileCode])
+  @@index([clinicId, isActive])
+}
+
+model MedicalVisit {
+  id             String   @id @default(cuid())
+  clinicId       String
+  branchId       String?
+  patientId      String
+  doctorId       String
+  chiefComplaint String?
+  diagnosis      String?
+  clinicalNotes  String?
+  visitedAt      DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor        User           @relation("DoctorVisits", fields: [doctorId], references: [id], onDelete: Restrict)
+  prescriptions Prescription[]
+
+  @@index([clinicId, patientId, visitedAt])
+  @@index([clinicId, doctorId])
+}
+
+model Prescription {
+  id              String             @id @default(cuid())
+  clinicId        String
+  branchId        String?
+  referenceNumber String             @unique
+  patientId       String
+  doctorId        String
+  visitId         String?
+  status          PrescriptionStatus @default(DRAFT)
+  diagnosis       String?
+  generalNotes    String?
+  approvedAt      DateTime?
+  approvedById    String?
+  revisionCount   Int                @default(1)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  clinic     Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient    Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor     User                   @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Restrict)
+  approvedBy User?                  @relation("ApprovedPrescriptions", fields: [approvedById], references: [id], onDelete: SetNull)
+  visit      MedicalVisit?          @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  items      PrescriptionItem[]
+  revisions  PrescriptionRevision[]
+
+  @@index([clinicId, patientId, createdAt])
+  @@index([clinicId, doctorId, createdAt])
+  @@index([clinicId, status])
+}
+
+model PrescriptionItem {
+  id             String @id @default(cuid())
+  prescriptionId String
+  medicationName String
+  dosage         String
+  route          String
+  duration       String
+  instructions   String?
+  sortOrder      Int    @default(0)
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
+}
+
+model PrescriptionRevision {
+  id             String   @id @default(cuid())
+  prescriptionId String
+  editedById     String
+  revisionNumber Int
+  reason         String
+  snapshot       Json
+  createdAt      DateTime @default(now())
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  editedBy     User         @relation(fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@index([prescriptionId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Stage 4: Smart Patient Queue / Waiting Room
+// ---------------------------------------------------------------------------
+
+enum QueueStatus {
+  WAITING
+  ALMOST_READY
+  CALLED
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+}
+
+model QueueEntry {
+  id                String      @id @default(cuid())
+  clinicId          String
+  /// Reserved for optional future multi-branch expansion.
+  branchId          String?
+  patientId         String
+  doctorId          String
+  ticketNumber      Int
+  ticketCode        String
+  /// YYYY-MM-DD date bucket for per-doctor daily numbering.
+  queueDate         String
+  priorityOrder     Int         @default(0)
+  status            QueueStatus @default(WAITING)
+  /// SHA-256 hash of the random opaque public tracking token. Raw token is never stored.
+  trackingTokenHash String      @unique
+  trackingExpiresAt DateTime
+  trackingRevokedAt DateTime?
+  calledAt          DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor  User    @relation("DoctorQueue", fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@unique([clinicId, doctorId, queueDate, ticketNumber])
+  @@index([clinicId, queueDate, status])
+  @@index([clinicId, doctorId, queueDate, status])
+}
+
+// ---------------------------------------------------------------------------
+// Stage 5: Plans, Subscriptions & Public Subscription Requests
+// ---------------------------------------------------------------------------
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  MANUAL_PENDING
+  PAID
+  OVERDUE
+}
+
+enum SubscriptionRequestStatus {
+  NEW
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+model Plan {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  nameAr       String
+  nameEn       String
+  descriptionAr String?
+  descriptionEn String?
+  monthlyPrice Decimal  @db.Decimal(10, 2)
+  yearlyPrice  Decimal  @db.Decimal(10, 2)
+  currency     String   @default("SAR")
+  maxDoctors   Int
+  maxStaff     Int
+  maxUsers     Int
+  maxBranches  Int      @default(1)
+  features     Json
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  clinicId               String
+  planId                 String
+  /// Central Suriix.com subscription UUID (nullable for standalone/direct clinic subscriptions).
+  externalSubscriptionId String?            @unique
+  billingCycle           BillingCycle       @default(MONTHLY)
+  status        SubscriptionStatus @default(TRIAL)
+  paymentStatus PaymentStatus      @default(MANUAL_PENDING)
+  priceSnapshot Decimal            @db.Decimal(10, 2)
+  currency      String             @default("SAR")
+  startsAt      DateTime
+  endsAt        DateTime
+  notes         String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, status])
+  @@index([endsAt])
+}
+
+model SubscriptionRequest {
+  id            String                    @id @default(cuid())
+  clinicName    String
+  facilityType  String
+  specialty     String
+  facilitySize  String
+  doctorsCount  Int
+  staffCount    Int
+  branchesCount Int                       @default(1)
+  contactName   String
+  phone         String
+  email         String
+  requestedPlan String
+  notes         String?
+  adminNotes    String?
+  status        SubscriptionRequestStatus @default(NEW)
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  @@index([status, createdAt])
+}
+
+enum IntegrationEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+/// Durable inbound event inbox for idempotent Suriix.com -> Suriix Clinic event processing.
+model IntegrationInboxEvent {
+  id               String                 @id @default(cuid())
+  eventId          String                 @unique
+  eventType        String
+  source           String                 @default("suriix_hub")
+  processingStatus IntegrationEventStatus @default(PENDING)
+  payload          Json?
+  result           Json?
+  receivedAt       DateTime               @default(now())
+  processedAt      DateTime?
+  errorMessage     String?
+
+  @@index([eventType, processingStatus])
+  @@index([receivedAt])
+}
+
+
+
