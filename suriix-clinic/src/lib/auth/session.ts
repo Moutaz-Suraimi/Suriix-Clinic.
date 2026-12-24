@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import type { UserRole } from "@prisma/client";
 import { isDatabaseConfigured, prisma } from "@/lib/db/prisma";
 
@@ -110,6 +111,8 @@ export async function getRawSessionToken(): Promise<string | null> {
  * or the user account is inactive.
  */
 export async function getCurrentSession(): Promise<ActiveSession | null> {
+  await connection();
+
   if (!isDatabaseConfigured()) {
     return null;
   }

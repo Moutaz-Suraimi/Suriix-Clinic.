@@ -21,6 +21,7 @@ export const SURIIX_EVENT_TYPES = [
   "SUBSCRIPTION_EXPIRED",
   "SUBSCRIPTION_CANCELLED",
   "SUBSCRIPTION_SYNC",
+  "PLAN_SYNC",
 ] as const;
 
 export type SuriixEventType = (typeof SURIIX_EVENT_TYPES)[number];
@@ -41,10 +42,25 @@ export const suriixPlanSchema = z.object({
   code: z.string().trim().min(1).max(60),
   nameAr: z.string().trim().max(160).optional(),
   nameEn: z.string().trim().max(160).optional(),
+  descriptionAr: z.string().trim().max(2000).optional(),
+  descriptionEn: z.string().trim().max(2000).optional(),
   billingCycle: z.string().trim().max(40).optional(),
   durationDays: z.number().int().positive().max(3650).optional(),
   price: z.number().nonnegative().max(100_000_000).optional(),
+  monthlyPrice: z.number().nonnegative().max(100_000_000).optional(),
+  yearlyPrice: z.number().nonnegative().max(100_000_000).optional(),
   currency: z.string().trim().min(3).max(10).optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+  usageLimits: z
+    .object({
+      maxDoctors: z.number().int().positive().max(10000).optional(),
+      maxStaff: z.number().int().positive().max(10000).optional(),
+      maxUsers: z.number().int().positive().max(20000).optional(),
+      maxBranches: z.number().int().positive().max(1000).optional(),
+    })
+    .passthrough()
+    .optional(),
 });
 
 export const suriixSubscriptionSchema = z.object({
@@ -61,16 +77,36 @@ export const suriixSubscriptionSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
-export const suriixEventPayloadSchema = z.object({
-  eventId: z.string().trim().min(8).max(160),
-  eventType: z.enum(SURIIX_EVENT_TYPES),
-  timestamp: z.string().datetime({ offset: true }).optional(),
-  productCode: z.string().trim().min(1).max(60).optional(),
-  activateImmediately: z.boolean().optional(),
-  customer: suriixCustomerSchema.optional(),
-  plan: suriixPlanSchema.optional(),
-  subscription: suriixSubscriptionSchema,
-});
+export const suriixEventPayloadSchema = z
+  .object({
+    eventId: z.string().trim().min(8).max(160),
+    eventType: z.enum(SURIIX_EVENT_TYPES),
+    timestamp: z.string().datetime({ offset: true }).optional(),
+    productCode: z.string().trim().min(1).max(60).optional(),
+    activateImmediately: z.boolean().optional(),
+    customer: suriixCustomerSchema.optional(),
+    plan: suriixPlanSchema.optional(),
+    subscription: suriixSubscriptionSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.eventType === "PLAN_SYNC") {
+      if (!data.plan) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "PLAN_SYNC requires plan payload.",
+          path: ["plan"],
+        });
+      }
+      return;
+    }
+    if (!data.subscription) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "subscription payload is required for this event type.",
+        path: ["subscription"],
+      });
+    }
+  });
 
 export type SuriixEventPayload = z.infer<typeof suriixEventPayloadSchema>;
 
@@ -91,6 +127,9 @@ export interface IntegrationProcessResult {
     linkedExistingUser?: boolean;
     linkedExistingClinic?: boolean;
     activationTokenIssued?: boolean;
+    planId?: string;
+    planCode?: string;
+    planIsActive?: boolean;
     error?: string;
   };
 }
@@ -297,6 +336,113 @@ export async function processSuriixIntegrationEvent(
   try {
     const outcome = await db.$transaction(
       async (tx) => {
+      if (event.eventType === "PLAN_SYNC") {
+        if (!event.plan) {
+          throw new IntegrationConflictError("MISSING_PLAN", "PLAN_SYNC requires plan data.");
+        }
+        const incoming = event.plan;
+        const normalizedCode = incoming.code.trim().toLowerCase();
+        const existingPlan = await tx.plan.findFirst({
+          where: { code: { equals: normalizedCode, mode: "insensitive" } },
+        });
+
+        const existingFeatures =
+          existingPlan?.features && typeof existingPlan.features === "object" && !Array.isArray(existingPlan.features)
+            ? (existingPlan.features as Record<string, unknown>)
+            : {};
+
+        // Never auto-enable multiBranch (still under development).
+        const mergedFeatures: Record<string, unknown> = {
+          ...existingFeatures,
+          multiBranch: false,
+        };
+
+        const monthlyVal =
+          incoming.monthlyPrice ?? incoming.price ?? (existingPlan ? Number(existingPlan.monthlyPrice) : 0);
+        const yearlyVal =
+          incoming.yearlyPrice ?? (existingPlan ? Number(existingPlan.yearlyPrice) : Math.round(monthlyVal * 10 * 100) / 100);
+        const limits = incoming.usageLimits || {};
+
+        const maxDoctors = limits.maxDoctors ?? existingPlan?.maxDoctors ?? 2;
+        const maxStaff = limits.maxStaff ?? existingPlan?.maxStaff ?? 3;
+        const maxUsers = limits.maxUsers ?? existingPlan?.maxUsers ?? maxDoctors + maxStaff;
+        const maxBranches = existingPlan?.maxBranches ?? 1;
+
+        const savedPlan = existingPlan
+          ? await tx.plan.update({
+              where: { id: existingPlan.id },
+              data: {
+                nameAr: incoming.nameAr ?? existingPlan.nameAr,
+                nameEn: incoming.nameEn ?? existingPlan.nameEn,
+                descriptionAr: incoming.descriptionAr ?? existingPlan.descriptionAr,
+                descriptionEn: incoming.descriptionEn ?? existingPlan.descriptionEn,
+                monthlyPrice: new Prisma.Decimal(monthlyVal),
+                yearlyPrice: new Prisma.Decimal(yearlyVal),
+                currency: (incoming.currency || existingPlan.currency || "SAR").toUpperCase().slice(0, 10),
+                maxDoctors,
+                maxStaff,
+                maxUsers,
+                maxBranches,
+                isActive: incoming.isActive !== undefined ? incoming.isActive : existingPlan.isActive,
+                sortOrder: incoming.sortOrder ?? existingPlan.sortOrder,
+                features: toPrismaJson(mergedFeatures),
+              },
+            })
+          : await tx.plan.create({
+              data: {
+                code: normalizedCode,
+                nameAr: incoming.nameAr || normalizedCode,
+                nameEn: incoming.nameEn || normalizedCode,
+                descriptionAr: incoming.descriptionAr || null,
+                descriptionEn: incoming.descriptionEn || null,
+                monthlyPrice: new Prisma.Decimal(monthlyVal),
+                yearlyPrice: new Prisma.Decimal(yearlyVal),
+                currency: (incoming.currency || "SAR").toUpperCase().slice(0, 10),
+                maxDoctors,
+                maxStaff,
+                maxUsers,
+                maxBranches: 1,
+                isActive: incoming.isActive ?? false,
+                sortOrder: incoming.sortOrder ?? 0,
+                features: toPrismaJson(mergedFeatures),
+              },
+            });
+
+        await tx.auditLog.create({
+          data: {
+            clinicId: null,
+            action: "INTEGRATION_PLAN_SYNCED",
+            entityType: "Plan",
+            entityId: savedPlan.id,
+            metadata: toPrismaJson({
+              eventId: event.eventId,
+              code: savedPlan.code,
+              monthlyPrice: Number(savedPlan.monthlyPrice),
+              yearlyPrice: Number(savedPlan.yearlyPrice),
+              isActive: savedPlan.isActive,
+              maxDoctors: savedPlan.maxDoctors,
+              maxStaff: savedPlan.maxStaff,
+              maxUsers: savedPlan.maxUsers,
+              multiBranch: false,
+            }),
+            ipAddress,
+          },
+        });
+
+        return {
+          planId: savedPlan.id,
+          planCode: savedPlan.code,
+          planIsActive: savedPlan.isActive,
+        };
+      }
+
+      if (!event.subscription) {
+        throw new IntegrationConflictError(
+          "MISSING_SUBSCRIPTION",
+          `${event.eventType} requires subscription data.`
+        );
+      }
+
       if (
         event.eventType === "SUBSCRIPTION_APPROVED" ||
         event.eventType === "CLINIC_CREATE"
