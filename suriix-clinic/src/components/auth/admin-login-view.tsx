@@ -37,14 +37,23 @@ export function AdminLoginView() {
         body: JSON.stringify({ username, password, portal: "admin" }),
       });
 
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+      };
 
       if (!response.ok) {
         if (data.error === "DATABASE_NOT_CONFIGURED") {
           setError(
             isAr
-              ? "قاعدة البيانات غير متصلة حالياً."
+              ? "قاعدة البيانات غير متصلة حالياً (DATABASE_URL غير مضبوط)."
               : "Database is not configured."
+          );
+        } else if (response.status >= 500 || response.status === 404) {
+          setError(
+            isAr
+              ? `خطأ في الخادم (${response.status}): ${data.message || "تحقق من اتصال قاعدة البيانات وإعدادات Vercel."}`
+              : `Server error (${response.status}): ${data.message || "Check database connection and Vercel logs."}`
           );
         } else {
           setError(
