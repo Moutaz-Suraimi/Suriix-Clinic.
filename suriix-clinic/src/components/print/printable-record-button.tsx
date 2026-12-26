@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 
 type PrintField = { label: string; value: string };
@@ -45,29 +44,25 @@ export function PrintableRecordButton({
   locale,
   compact = false,
 }: PrintableRecordButtonProps) {
-  const [clinic, setClinic] = useState<ClinicBrand | null>(null);
   const isAr = locale === "ar";
 
-  useEffect(() => {
-    let active = true;
-    fetch("/api/clinic/context", { credentials: "same-origin" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (active && data?.clinic) setClinic(data.clinic as ClinicBrand);
-      })
-      .catch(() => {
-        // Printing remains available with a neutral clinic header if profile loading fails.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  function handlePrint() {
+  async function handlePrint() {
+    // Open synchronously from the click so browser popup blockers do not reject it.
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       window.alert(isAr ? "يرجى السماح بالنوافذ المنبثقة لإكمال الطباعة." : "Allow pop-ups to continue printing.");
       return;
+    }
+
+    let clinic: ClinicBrand | null = null;
+    try {
+      const response = await fetch("/api/clinic/context", { credentials: "same-origin" });
+      if (response.ok) {
+        const data = await response.json();
+        clinic = data?.clinic ?? null;
+      }
+    } catch {
+      // Keep printing available with a neutral clinic header if profile loading fails.
     }
 
     const clinicName = isAr
