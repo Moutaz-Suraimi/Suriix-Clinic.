@@ -6,17 +6,18 @@ interface SuriixLogoProps {
   className?: string;
 }
 
-/** Suriix Clinic brand mark and wordmark used in the application sidebar. */
+/** Circular Suriix Clinic brand mark with a matching wordmark. */
 export function SuriixLogo({ collapsed = false, className }: SuriixLogoProps) {
   return (
     <div className={cn("flex items-center gap-3 select-none", className)}>
-      <span className="relative block h-9 w-[54px] shrink-0 overflow-hidden sm:h-10 sm:w-[60px]">
+      <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-black/5 sm:h-10 sm:w-10">
         <Image
           src="/suriix-clinic-logo.png"
           alt="Suriix Clinic"
           fill
-          sizes="60px"
-          className="object-contain"
+          sizes="40px"
+          className="max-w-none object-cover object-left"
+          style={{ width: "300%", height: "200%", left: 0, top: "-22%" }}
           priority
         />
       </span>
