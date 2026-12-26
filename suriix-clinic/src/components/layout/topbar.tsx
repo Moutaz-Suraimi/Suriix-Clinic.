@@ -70,7 +70,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         </button>
 
         <div className="relative w-full max-w-sm">
-          <span className="pointer-events-none absolute top-1/2 start-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center overflow-hidden rounded-lg border border-violet-200/70 bg-white p-0.5 shadow-sm sm:start-2.5 sm:h-7 sm:w-7">
+          <span className="pointer-events-none absolute top-1/2 start-2 flex h-6 w-9 -translate-y-1/2 items-center justify-center overflow-hidden sm:start-2.5 sm:h-6 sm:w-9">
             <img
               src="/suriix-clinic-logo.png"
               alt=""
