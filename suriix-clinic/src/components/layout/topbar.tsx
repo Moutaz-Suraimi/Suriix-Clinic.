@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Search,
   Bell,
   Moon,
   Sun,
@@ -71,17 +70,20 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         </button>
 
         <div className="relative w-full max-w-sm">
-          <Search
-            className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-ink-muted"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <span className="pointer-events-none absolute top-1/2 start-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center overflow-hidden rounded-md bg-white p-0.5">
+            <img
+              src="/suriix-clinic-logo.png"
+              alt=""
+              className="h-full w-full object-contain"
+              aria-hidden="true"
+            />
+          </span>
           <input
             type="search"
             value={globalSearch}
             onChange={(event) => setGlobalSearch(event.target.value)}
             placeholder={dict.topbar.searchPlaceholder}
-            className="h-9 w-full rounded-xl border border-line bg-surface-raised/70 ps-9 pe-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent-border focus:bg-surface focus:outline-none"
+            className="h-9 w-full rounded-xl border border-line bg-surface-raised/70 ps-11 pe-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent-border focus:bg-surface focus:outline-none"
           />
         </div>
       </div>
