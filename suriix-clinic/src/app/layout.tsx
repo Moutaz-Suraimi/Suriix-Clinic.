@@ -26,13 +26,42 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const siteUrl = "https://clinic.suriix.com";
+const previewImage = "/opengraph-image";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: {
-    default: "Suriix Clinic",
+    default: "Suriix Clinic | نظام إدارة العيادات",
     template: "%s | Suriix Clinic",
   },
-  description: "Multi-clinic medical SaaS workspace by Suriix.",
+  description:
+    "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية، تشمل المرضى والمواعيد والملفات الطبية والوصفات والفواتير والموظفين والتقارير.",
   applicationName: "Suriix Clinic",
+  openGraph: {
+    type: "website",
+    locale: "ar_YE",
+    url: siteUrl,
+    siteName: "Suriix Clinic",
+    title: "Suriix Clinic | نظام إدارة العيادات",
+    description:
+      "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية من Suriix.",
+    images: [
+      {
+        url: previewImage,
+        width: 1200,
+        height: 630,
+        alt: "Suriix Clinic — Clinic Management Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Suriix Clinic | نظام إدارة العيادات",
+    description:
+      "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية من Suriix.",
+    images: [previewImage],
+  },
 };
 
 export const viewport: Viewport = {
