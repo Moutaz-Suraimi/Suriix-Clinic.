@@ -616,7 +616,7 @@ export function PrescriptionsView() {
                     { label: isAr ? "الطبيب" : "Doctor", value: isAr ? selected.doctorNameAr : selected.doctorNameEn },
                     { label: isAr ? "التاريخ" : "Date", value: selected.date },
                     { label: isAr ? "التشخيص" : "Diagnosis", value: selected.diagnosis },
-                    { label: isAr ? "الأدوية والجرعات" : "Medications and dosage", value: selected.items.map((item) => [item.medicationName, item.dosage, item.route, item.duration, item.instructions].filter(Boolean).join(" — ")).join("\\n") },
+                    { label: isAr ? "الأدوية والجرعات" : "Medications and dosage", value: selected.items.map((item) => [item.medicationName, item.dosage, item.route, item.duration, item.instructions].filter(Boolean).join(" — ")).join("\n") },
                     { label: isAr ? "ملاحظات الطبيب" : "Doctor notes", value: selected.generalNotes },
                     { label: isAr ? "حالة الوصفة" : "Prescription status", value: statusLabel(selected.status) },
                   ]}
