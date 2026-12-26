@@ -66,8 +66,8 @@ export const metadata: Metadata = {
     },
   },
   icons: {
-    icon: [{ url: logo, type: "image/png" }],
-    shortcut: [logo],
+    icon: [{ url: "/suriix-clinic-app-icon.svg", type: "image/svg+xml" }],
+    shortcut: ["/suriix-clinic-app-icon.svg"],
     apple: [{ url: logo, type: "image/png" }],
   },
   openGraph: {
