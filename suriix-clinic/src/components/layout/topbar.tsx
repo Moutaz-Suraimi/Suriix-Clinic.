@@ -72,9 +72,9 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         <div className="relative w-full max-w-sm">
           <span className="pointer-events-none absolute top-1/2 start-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-black/5 sm:start-2.5 sm:h-7 sm:w-7">
             <img
-              src="/suriix-clinic-logo.png"
+              src="/suriix-clinic-app-icon.svg"
               alt=""
-              className="absolute max-w-none" style={{ width: "341.333%", height: "227.556%", left: "-22.222%", top: "-53.333%" }}
+              className="h-full w-full object-contain"
               aria-hidden="true"
             />
           </span>
