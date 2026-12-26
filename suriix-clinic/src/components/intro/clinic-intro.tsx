@@ -58,15 +58,14 @@ export function ClinicIntro() {
       </button>
 
       <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-        <div className="clinic-intro-mark relative mb-7 flex h-28 w-28 items-center justify-center rounded-[2rem] border border-violet-300/20 bg-gradient-to-br from-[#3A015E]/70 to-[#12091d] shadow-[0_0_90px_rgba(116,40,190,0.28)] sm:h-32 sm:w-32">
-          <div className="absolute inset-2 rounded-[1.5rem] border border-white/10" />
+        <div className="clinic-intro-mark relative mb-7 h-[76px] w-[114px] sm:h-[96px] sm:w-[144px]">
           <Image
             src="/suriix-clinic-logo.png"
             alt="Suriix Clinic"
-            width={112}
-            height={112}
+            fill
+            sizes="144px"
             priority
-            className="relative h-20 w-20 object-contain sm:h-24 sm:w-24"
+            className="object-contain"
           />
         </div>
 
