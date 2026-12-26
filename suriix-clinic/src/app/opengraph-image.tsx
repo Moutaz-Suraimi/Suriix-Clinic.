@@ -55,9 +55,6 @@ export default function OpenGraphImage() {
           <div style={{ fontSize: 34, color: "#f0dff7" }}>
             Clinic Management Platform
           </div>
-          <div style={{ fontSize: 27, color: "#e5cdeF" }}>
-            نظام رقمي متكامل لإدارة العيادات والمراكز الطبية
-          </div>
         </div>
 
         <div
