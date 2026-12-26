@@ -74,7 +74,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             <img
               src="/suriix-clinic-logo.png"
               alt=""
-              className="absolute left-0 top-[-22%] h-[200%] w-[300%] max-w-none object-cover object-left"
+              className="absolute max-w-none" style={{ width: "341.333%", height: "227.556%", left: "-22.222%", top: "-53.333%" }}
               aria-hidden="true"
             />
           </span>
