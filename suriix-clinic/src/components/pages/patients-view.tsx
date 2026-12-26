@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
+import { PrintableRecordButton } from "@/components/print/printable-record-button";
 
 const statusTone: Record<DemoPatient["status"], BadgeTone> = {
   active: "positive",
@@ -62,6 +63,27 @@ export function PatientsView() {
         <span className="font-mono text-xs text-ink-secondary">
           <bdi dir="ltr">{row.lastVisit}</bdi>
         </span>
+      ),
+    },
+    {
+      key: "print",
+      header: locale === "ar" ? "طباعة الملف" : "Print file",
+      align: "end",
+      render: (row) => (
+        <PrintableRecordButton
+          compact
+          locale={locale}
+          title={locale === "ar" ? "بطاقة بيانات المريض" : "Patient information card"}
+          reference={row.id}
+          patientName={row.label[locale]}
+          fields={[
+            { label: locale === "ar" ? "رقم الملف" : "File number", value: row.id },
+            { label: locale === "ar" ? "اسم المريض" : "Patient name", value: row.label[locale] },
+            { label: locale === "ar" ? "التخصص" : "Specialty", value: row.specialty[locale] },
+            { label: locale === "ar" ? "آخر زيارة" : "Last visit", value: row.lastVisit },
+            { label: locale === "ar" ? "حالة الملف" : "File status", value: dict.statuses[row.status] },
+          ]}
+        />
       ),
     },
     {
