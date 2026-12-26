@@ -2,21 +2,23 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Suriix Clinic",
+    name: "Suriix Clinic | نظام إدارة العيادات",
     short_name: "Suriix Clinic",
-    description: "Multi-clinic medical SaaS workspace by Suriix.",
+    description:
+      "منصة سوريكس كلينك لإدارة العيادات والمرضى والمواعيد والملفات الطبية. Suriix Clinic is a clinic management platform by Suriix.",
     start_url: "/",
     display: "standalone",
     background_color: "#09090b",
-    theme_color: "#7c5cfc",
+    theme_color: "#3A015E",
     orientation: "any",
     lang: "ar",
     dir: "rtl",
     icons: [
       {
-        src: "/favicon.ico",
+        src: "/suriix-clinic-logo.png",
         sizes: "any",
-        type: "image/x-icon",
+        type: "image/png",
+        purpose: "any",
       },
     ],
   };
