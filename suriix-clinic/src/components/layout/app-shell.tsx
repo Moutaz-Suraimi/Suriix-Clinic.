@@ -32,7 +32,12 @@ export function AppShell({ children }: AppShellProps) {
     );
 
   if (isStandalone) {
-    return <div className="min-h-screen w-full bg-canvas text-ink">{children}</div>;
+    return (
+      <div className="min-h-screen w-full bg-canvas text-ink">
+        {!isPublicQueueTicket && <ClinicIntro />}
+        {children}
+      </div>
+    );
   }
 
   return (
