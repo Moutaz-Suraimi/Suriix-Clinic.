@@ -70,11 +70,11 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         </button>
 
         <div className="relative w-full max-w-sm">
-          <span className="pointer-events-none absolute top-1/2 start-2 flex h-6 w-9 -translate-y-1/2 items-center justify-center overflow-hidden sm:start-2.5 sm:h-6 sm:w-9">
+          <span className="pointer-events-none absolute top-1/2 start-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-black/5 sm:start-2.5 sm:h-7 sm:w-7">
             <img
               src="/suriix-clinic-logo.png"
               alt=""
-              className="h-full w-full object-contain"
+              className="absolute left-0 top-[-22%] h-[200%] w-[300%] max-w-none object-cover object-left"
               aria-hidden="true"
             />
           </span>
@@ -83,7 +83,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             value={globalSearch}
             onChange={(event) => setGlobalSearch(event.target.value)}
             placeholder={dict.topbar.searchPlaceholder}
-            className="h-10 w-full rounded-xl border border-line bg-surface-raised/70 ps-11 pe-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent-border focus:bg-surface focus:outline-none sm:h-9 sm:ps-12"
+            className="h-10 w-full rounded-xl border border-line bg-surface-raised/70 ps-12 pe-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent-border focus:bg-surface focus:outline-none sm:h-9 sm:ps-12"
           />
         </div>
       </div>
