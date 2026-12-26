@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Activity, CalendarDays, FileText, Users, X } from "lucide-react";
 
 const STORAGE_KEY = "suriix-clinic-intro-seen";
@@ -20,20 +20,20 @@ export function ClinicIntro() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!visible) return;
-    const timer = window.setTimeout(dismiss, 7800);
-    return () => window.clearTimeout(timer);
-  }, [visible]);
-
-  function dismiss() {
+  const dismiss = useCallback(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, "1");
     } catch {
       // The intro can still be dismissed when storage is unavailable.
     }
     setVisible(false);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(dismiss, 7800);
+    return () => window.clearTimeout(timer);
+  }, [visible, dismiss]);
 
   if (!visible) return null;
 
