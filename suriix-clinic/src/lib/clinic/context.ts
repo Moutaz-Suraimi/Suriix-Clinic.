@@ -27,6 +27,11 @@ export interface ActiveClinicContext {
     nameEn: string | null;
     specialtyAr: string;
     specialtyEn: string | null;
+    addressAr: string | null;
+    addressEn: string | null;
+    phone: string | null;
+    email: string | null;
+    logoUrl: string | null;
     status: string;
     multiBranchEnabled: boolean;
   };
@@ -100,6 +105,11 @@ export async function getActiveClinicContext(
       nameEn: true,
       specialtyAr: true,
       specialtyEn: true,
+      addressAr: true,
+      addressEn: true,
+      phone: true,
+      email: true,
+      logoUrl: true,
       status: true,
       multiBranchEnabled: true,
       subscriptions: {
@@ -144,6 +154,11 @@ export async function getActiveClinicContext(
       nameEn: clinic.nameEn,
       specialtyAr: clinic.specialtyAr,
       specialtyEn: clinic.specialtyEn,
+      addressAr: clinic.addressAr,
+      addressEn: clinic.addressEn,
+      phone: clinic.phone,
+      email: clinic.email,
+      logoUrl: clinic.logoUrl,
       status: clinic.status,
       multiBranchEnabled: clinic.multiBranchEnabled,
     },
