@@ -52,7 +52,7 @@ export function ClinicIntro() {
             fill
             sizes="144px"
             priority
-            className="max-w-none object-cover object-left" style={{ width: "300%", height: "200%", left: 0, top: "-22%" }}
+            className="max-w-none object-cover object-left" style={{ width: "341.333%", height: "227.556%", left: "-22.222%", top: "-53.333%" }}
           />
         </div>
 
