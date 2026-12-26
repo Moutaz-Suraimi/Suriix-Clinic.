@@ -4,28 +4,15 @@ import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CalendarDays, FileText, Users, X } from "lucide-react";
 
-const STORAGE_KEY = "suriix-clinic-intro-seen-v2";
-
 export function ClinicIntro() {
   const [visible, setVisible] = useState(false);
 
+  // Show the intro on every fresh page load; no persistent "seen" flag.
   useEffect(() => {
-    try {
-      if (window.localStorage.getItem(STORAGE_KEY) !== "1") {
-        setVisible(true);
-      }
-    } catch {
-      // If storage is unavailable, keep the intro usable for this visit.
-      setVisible(true);
-    }
+    setVisible(true);
   }, []);
 
   const dismiss = useCallback(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, "1");
-    } catch {
-      // The intro can still be dismissed when storage is unavailable.
-    }
     setVisible(false);
   }, []);
 
@@ -58,14 +45,14 @@ export function ClinicIntro() {
       </button>
 
       <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-        <div className="clinic-intro-mark relative mb-7 h-[76px] w-[114px] sm:h-[96px] sm:w-[144px]">
+        <div className="clinic-intro-mark relative mb-7 h-24 w-24 overflow-hidden rounded-full bg-white ring-1 ring-white/15 shadow-[0_0_55px_rgba(124,58,237,.28)] sm:h-28 sm:w-28">
           <Image
             src="/suriix-clinic-logo.png"
             alt="Suriix Clinic"
             fill
             sizes="144px"
             priority
-            className="object-contain"
+            className="max-w-none object-cover object-left" style={{ width: "300%", height: "200%", left: 0, top: "-22%" }}
           />
         </div>
 
