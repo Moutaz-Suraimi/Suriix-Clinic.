@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
+import { PrintableRecordButton } from "@/components/print/printable-record-button";
 
 const statusTone: Record<DemoAppointment["status"], BadgeTone> = {
   scheduled: "info",
@@ -82,6 +83,28 @@ export function AppointmentsView() {
         <span className="font-mono text-xs text-ink">
           <bdi dir="ltr">{row.time}</bdi>
         </span>
+      ),
+    },
+    {
+      key: "print",
+      header: locale === "ar" ? "المستند" : "Document",
+      align: "end",
+      render: (row) => (
+        <PrintableRecordButton
+          compact
+          locale={locale}
+          title={locale === "ar" ? "تأكيد الموعد" : "Appointment confirmation"}
+          reference={row.id}
+          patientName={row.patientCode}
+          fields={[
+            { label: locale === "ar" ? "رقم ملف المريض" : "Patient file", value: row.patientCode },
+            { label: locale === "ar" ? "الطبيب" : "Doctor", value: row.doctor[locale] },
+            { label: locale === "ar" ? "التخصص" : "Specialty", value: row.specialty[locale] },
+            { label: locale === "ar" ? "التاريخ" : "Date", value: row.date },
+            { label: locale === "ar" ? "الوقت" : "Time", value: row.time },
+            { label: locale === "ar" ? "حالة الموعد" : "Appointment status", value: dict.statuses[row.status] },
+          ]}
+        />
       ),
     },
     {
