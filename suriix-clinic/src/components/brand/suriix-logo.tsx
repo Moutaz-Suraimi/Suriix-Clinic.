@@ -6,11 +6,11 @@ interface SuriixLogoProps {
   className?: string;
 }
 
-/** Circular Suriix symbol cropped from the original full wordmark. */
+/** Full Suriix Clinic wordmark in expanded layouts; compact symbol when collapsed. */
 export function SuriixLogo({ collapsed = false, className }: SuriixLogoProps) {
-  return (
-    <div className={cn("flex items-center gap-3 select-none", className)}>
-      <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-black/5 sm:h-10 sm:w-10">
+  if (collapsed) {
+    return (
+      <span className={cn("relative block h-9 w-9 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-black/5 sm:h-10 sm:w-10", className)}>
         <Image
           src="/suriix-clinic-logo.png"
           alt="Suriix Clinic"
@@ -21,16 +21,19 @@ export function SuriixLogo({ collapsed = false, className }: SuriixLogoProps) {
           priority
         />
       </span>
-      {!collapsed && (
-        <div className="flex min-w-0 flex-col leading-tight">
-          <span className="truncate text-[15px] font-semibold text-ink">
-            <bdi dir="ltr">Suriix Clinic</bdi>
-          </span>
-          <span className="truncate text-[11px] text-ink-muted">
-            <bdi dir="ltr">by Suriix</bdi>
-          </span>
-        </div>
-      )}
-    </div>
+    );
+  }
+
+  return (
+    <span className={cn("relative block h-11 w-[184px] shrink-0 overflow-hidden rounded-lg bg-white sm:h-12 sm:w-[196px]", className)}>
+      <Image
+        src="/suriix-clinic-full-logo.svg"
+        alt="Suriix Clinic"
+        fill
+        sizes="196px"
+        className="object-contain"
+        priority
+      />
+    </span>
   );
 }
