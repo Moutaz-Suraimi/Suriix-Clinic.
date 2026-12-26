@@ -95,7 +95,6 @@ export function AppointmentsView() {
           locale={locale}
           title={locale === "ar" ? "تأكيد الموعد" : "Appointment confirmation"}
           reference={row.id}
-          patientName={row.patientCode}
           fields={[
             { label: locale === "ar" ? "رقم ملف المريض" : "Patient file", value: row.patientCode },
             { label: locale === "ar" ? "الطبيب" : "Doctor", value: row.doctor[locale] },
