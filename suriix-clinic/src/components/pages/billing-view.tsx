@@ -94,7 +94,6 @@ export function BillingView() {
           locale={locale}
           title={locale === "ar" ? "كشف فاتورة تجريبية" : "Demo invoice statement"}
           reference={row.id}
-          patientName={row.accountCode}
           fields={[
             { label: locale === "ar" ? "رقم الفاتورة" : "Invoice number", value: row.id },
             { label: locale === "ar" ? "رقم الحساب" : "Account", value: row.accountCode },
