@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import {
   Plus,
-  Printer,
   Share2,
   Trash2,
   CheckCircle2,
@@ -22,6 +21,7 @@ import { EmptyNotice } from "@/components/ui/empty-notice";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { useApp } from "@/providers/app-providers";
+import { PrintableRecordButton } from "@/components/print/printable-record-button";
 
 interface MedicationDraft {
   medicationName: string;
@@ -605,14 +605,22 @@ export function PrescriptionsView() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3.5 text-xs font-medium text-ink hover:border-accent-border hover:text-accent-ink"
-                >
-                  <Printer className="h-4 w-4" strokeWidth={1.5} />
-                  <span>{isAr ? "طباعة / PDF" : "Print / PDF"}</span>
-                </button>
+                <PrintableRecordButton
+                  locale={locale}
+                  title={isAr ? "الوصفة الطبية" : "Medical prescription"}
+                  reference={selected.referenceNumber}
+                  patientName={isAr ? selected.patientLabelAr : selected.patientLabelEn}
+                  fields={[
+                    { label: isAr ? "رقم الوصفة" : "Prescription reference", value: selected.referenceNumber },
+                    { label: isAr ? "رقم ملف المريض" : "Patient file", value: selected.patientCode },
+                    { label: isAr ? "الطبيب" : "Doctor", value: isAr ? selected.doctorNameAr : selected.doctorNameEn },
+                    { label: isAr ? "التاريخ" : "Date", value: selected.date },
+                    { label: isAr ? "التشخيص" : "Diagnosis", value: selected.diagnosis },
+                    { label: isAr ? "الأدوية والجرعات" : "Medications and dosage", value: selected.items.map((item) => [item.medicationName, item.dosage, item.route, item.duration, item.instructions].filter(Boolean).join(" — ")).join("\\n") },
+                    { label: isAr ? "ملاحظات الطبيب" : "Doctor notes", value: selected.generalNotes },
+                    { label: isAr ? "حالة الوصفة" : "Prescription status", value: statusLabel(selected.status) },
+                  ]}
+                />
                 <a
                   href={buildWhatsAppLink({
                     clinicName: DEMO_CLINIC_PROFILE.name[locale],
