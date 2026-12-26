@@ -28,6 +28,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 
 const siteUrl = "https://clinic.suriix.com";
 const previewImage = "/opengraph-image";
+const logo = "/suriix-clinic-logo.png";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -36,8 +37,39 @@ export const metadata: Metadata = {
     template: "%s | Suriix Clinic",
   },
   description:
-    "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية، تشمل المرضى والمواعيد والملفات الطبية والوصفات والفواتير والموظفين والتقارير.",
+    "سوريكس كلينك منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية، تشمل المرضى والمواعيد والملفات الطبية والوصفات والفواتير والموظفين والتقارير. Suriix Clinic is an integrated clinic management platform for patients, appointments, medical records, prescriptions, billing, staff, and reports.",
   applicationName: "Suriix Clinic",
+  keywords: [
+    "Suriix Clinic",
+    "سوريكس كلينك",
+    "نظام إدارة العيادات",
+    "برنامج إدارة العيادات",
+    "نظام طبي",
+    "Clinic Management System",
+    "Medical Practice Management",
+    "Clinic Software",
+  ],
+  creator: "Suriix",
+  publisher: "Suriix",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
+  icons: {
+    icon: [{ url: logo, type: "image/png" }],
+    shortcut: [logo],
+    apple: [{ url: logo, type: "image/png" }],
+  },
   openGraph: {
     type: "website",
     locale: "ar_YE",
@@ -45,7 +77,7 @@ export const metadata: Metadata = {
     siteName: "Suriix Clinic",
     title: "Suriix Clinic | نظام إدارة العيادات",
     description:
-      "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية من Suriix.",
+      "منصة رقمية متكاملة لإدارة العيادات والمراكز الطبية من Suriix. An integrated clinic management platform by Suriix.",
     images: [
       {
         url: previewImage,
