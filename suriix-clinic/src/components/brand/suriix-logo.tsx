@@ -6,7 +6,7 @@ interface SuriixLogoProps {
   className?: string;
 }
 
-/** Circular Suriix Clinic brand mark with a matching wordmark. */
+/** Circular Suriix symbol cropped from the original full wordmark. */
 export function SuriixLogo({ collapsed = false, className }: SuriixLogoProps) {
   return (
     <div className={cn("flex items-center gap-3 select-none", className)}>
@@ -16,8 +16,8 @@ export function SuriixLogo({ collapsed = false, className }: SuriixLogoProps) {
           alt="Suriix Clinic"
           fill
           sizes="40px"
-          className="max-w-none object-cover object-left"
-          style={{ width: "300%", height: "200%", left: 0, top: "-22%" }}
+          className="max-w-none"
+          style={{ width: "341.333%", height: "227.556%", left: "-22.222%", top: "-53.333%" }}
           priority
         />
       </span>
