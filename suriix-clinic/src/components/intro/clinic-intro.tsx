@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CalendarDays, FileText, Users, X } from "lucide-react";
 
-const STORAGE_KEY = "suriix-clinic-intro-seen";
+const STORAGE_KEY = "suriix-clinic-intro-seen-v2";
 
 export function ClinicIntro() {
   const [visible, setVisible] = useState(false);
