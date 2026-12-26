@@ -45,14 +45,15 @@ export function ClinicIntro() {
       </button>
 
       <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-        <div className="clinic-intro-mark relative mb-7 h-[76px] w-[270px] overflow-hidden rounded-xl bg-white px-2 shadow-[0_0_55px_rgba(124,58,237,.28)] sm:h-[88px] sm:w-[320px]">
+        <div className="clinic-intro-mark relative mb-7 h-24 w-24 overflow-hidden rounded-full bg-white ring-1 ring-white/15 shadow-[0_0_55px_rgba(124,58,237,.28)] sm:h-28 sm:w-28">
           <Image
-            src="/suriix-clinic-full-logo.svg"
-            alt="Suriix Clinic"
+            src="/suriix-clinic-logo.png"
+            alt="Suriix"
             fill
-            sizes="320px"
+            sizes="112px"
             priority
-            className="object-contain"
+            className="max-w-none"
+            style={{ width: "341.333%", height: "227.556%", left: "-22.222%", top: "-53.333%" }}
           />
         </div>
 
