@@ -19,6 +19,7 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { PrintableRecordButton } from "@/components/print/printable-record-button";
 
 const statusTone: Record<DemoInvoice["status"], BadgeTone> = {
   paid: "positive",
@@ -81,6 +82,27 @@ export function BillingView() {
         <span className="font-mono text-xs font-medium text-ink">
           <bdi dir="ltr">{formatCurrency(row.amount, locale)}</bdi>
         </span>
+      ),
+    },
+    {
+      key: "print",
+      header: locale === "ar" ? "طباعة" : "Print",
+      align: "end",
+      render: (row) => (
+        <PrintableRecordButton
+          compact
+          locale={locale}
+          title={locale === "ar" ? "كشف فاتورة تجريبية" : "Demo invoice statement"}
+          reference={row.id}
+          patientName={row.accountCode}
+          fields={[
+            { label: locale === "ar" ? "رقم الفاتورة" : "Invoice number", value: row.id },
+            { label: locale === "ar" ? "رقم الحساب" : "Account", value: row.accountCode },
+            { label: locale === "ar" ? "التاريخ" : "Date", value: row.date },
+            { label: locale === "ar" ? "المبلغ" : "Amount", value: formatCurrency(row.amount, locale) },
+            { label: locale === "ar" ? "حالة السداد" : "Payment status", value: dict.statuses[row.status] },
+          ]}
+        />
       ),
     },
     {
