@@ -1,87 +1,30 @@
 import { PrismaClient, UserRole } from "@prisma/client";
 import { hashPassword } from "../src/lib/auth/password";
+import { APPROVED_CLINIC_PLANS } from "../src/lib/plans/catalog";
 
 const prisma = new PrismaClient();
 
 async function seedPlans() {
-  const plans = [
-    {
-      code: "basic",
-      nameAr: "Basic — الأساسية",
-      nameEn: "Basic",
-      descriptionAr: "مناسبة للعيادات الصغيرة ذات الفرع الواحد.",
-      descriptionEn: "Built for small single-branch clinics.",
-      monthlyPrice: 199,
-      yearlyPrice: 1990,
-      maxDoctors: 2,
-      maxStaff: 3,
-      maxUsers: 5,
-      maxBranches: 1,
-      sortOrder: 1,
-      features: {
-        patients: true,
-        appointments: true,
-        prescriptions: true,
-        queue: true,
-        billing: true,
-        multiBranch: false,
-      },
-    },
-    {
-      code: "professional",
-      nameAr: "Professional — الاحترافية",
-      nameEn: "Professional",
-      descriptionAr: "للعيادات المتوسطة مع حدود استخدام أعلى وتقارير متقدمة.",
-      descriptionEn: "For growing clinics with higher limits and reports.",
-      monthlyPrice: 449,
-      yearlyPrice: 4490,
-      maxDoctors: 8,
-      maxStaff: 12,
-      maxUsers: 20,
-      maxBranches: 1,
-      sortOrder: 2,
-      features: {
-        patients: true,
-        appointments: true,
-        prescriptions: true,
-        queue: true,
-        billing: true,
-        reports: true,
-        auditTrail: true,
-        multiBranch: false,
-      },
-    },
-    {
-      code: "enterprise",
-      nameAr: "Enterprise — المؤسسات",
-      nameEn: "Enterprise",
-      descriptionAr: "للمراكز الطبية الكبيرة مع قابلية تفعيل الفروع المتعددة مستقبلاً.",
-      descriptionEn: "For larger medical centers with optional multi-branch capability.",
-      monthlyPrice: 999,
-      yearlyPrice: 9990,
-      maxDoctors: 50,
-      maxStaff: 100,
-      maxUsers: 150,
-      maxBranches: 10,
-      sortOrder: 3,
-      features: {
-        patients: true,
-        appointments: true,
-        prescriptions: true,
-        queue: true,
-        billing: true,
-        reports: true,
-        auditTrail: true,
-        multiBranch: true,
-      },
-    },
-  ];
-
-  for (const plan of plans) {
+  for (const plan of APPROVED_CLINIC_PLANS) {
     await prisma.plan.upsert({
       where: { code: plan.code },
       update: {},
-      create: plan,
+      create: {
+        code: plan.code,
+        nameAr: plan.nameAr,
+        nameEn: plan.nameEn,
+        descriptionAr: plan.descriptionAr,
+        descriptionEn: plan.descriptionEn,
+        monthlyPrice: plan.monthlyPrice,
+        yearlyPrice: plan.yearlyPrice,
+        currency: plan.currency,
+        maxDoctors: plan.maxDoctors,
+        maxStaff: plan.maxStaff,
+        maxUsers: plan.maxUsers,
+        maxBranches: plan.maxBranches,
+        sortOrder: plan.sortOrder,
+        features: { ...plan.features },
+      },
     });
   }
 }
@@ -114,7 +57,9 @@ async function main() {
     },
   });
 
-  console.log(`Seed complete: default plans and SUPER_ADMIN '${adminUsername}' ensured.`);
+  console.log(
+    `Seed complete: ${APPROVED_CLINIC_PLANS.length} approved plans and SUPER_ADMIN '${adminUsername}' ensured.`
+  );
 }
 
 main()

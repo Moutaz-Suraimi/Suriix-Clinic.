@@ -11,6 +11,12 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { hashPassword } from "@/lib/auth/password";
+import {
+  buildOwnerPermissionsForFeatures,
+  findApprovedPlanByCode,
+  getSpecialtyLabelForTrack,
+  type PlanFeaturesConfig,
+} from "@/lib/plans/catalog";
 
 export const SURIIX_EVENT_TYPES = [
   "CLINIC_CREATE",
@@ -243,6 +249,62 @@ function isUniqueConstraintError(err: unknown): boolean {
 }
 
 /**
+ * Resolves a plan from PostgreSQL by code. If missing from the DB but present
+ * in the approved Suriix Clinic catalog, provisions it automatically with its
+ * authoritative limits and features.
+ */
+async function resolveOrProvisionPlan(
+  tx: Prisma.TransactionClient,
+  rawCode: string,
+  options?: { allowBasicFallback?: boolean }
+) {
+  const normalizedCode = rawCode.trim().toLowerCase();
+  const existing = normalizedCode
+    ? await tx.plan.findFirst({
+        where: { code: { equals: normalizedCode, mode: "insensitive" } },
+      })
+    : null;
+  if (existing) return existing;
+
+  const catalogDef = findApprovedPlanByCode(normalizedCode);
+  if (catalogDef) {
+    return tx.plan.create({
+      data: {
+        code: catalogDef.code,
+        nameAr: catalogDef.nameAr,
+        nameEn: catalogDef.nameEn,
+        descriptionAr: catalogDef.descriptionAr,
+        descriptionEn: catalogDef.descriptionEn,
+        monthlyPrice: new Prisma.Decimal(catalogDef.monthlyPrice),
+        yearlyPrice: new Prisma.Decimal(catalogDef.yearlyPrice),
+        currency: catalogDef.currency,
+        maxDoctors: catalogDef.maxDoctors,
+        maxStaff: catalogDef.maxStaff,
+        maxUsers: catalogDef.maxUsers,
+        maxBranches: catalogDef.maxBranches,
+        isActive: true,
+        sortOrder: catalogDef.sortOrder,
+        features: toPrismaJson(catalogDef.features),
+      },
+    });
+  }
+
+  if (options?.allowBasicFallback) {
+    return (
+      (await tx.plan.findUnique({ where: { code: "basic" } })) ||
+      (await tx.plan.findFirst({ orderBy: { sortOrder: "asc" } }))
+    );
+  }
+
+  return null;
+}
+
+function parsePlanFeatures(raw: unknown): Partial<PlanFeaturesConfig> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return raw as Partial<PlanFeaturesConfig>;
+}
+
+/**
  * Processes an authenticated, schema-validated Suriix.com integration event idempotently.
  */
 export async function processSuriixIntegrationEvent(
@@ -350,23 +412,30 @@ export async function processSuriixIntegrationEvent(
           existingPlan?.features && typeof existingPlan.features === "object" && !Array.isArray(existingPlan.features)
             ? (existingPlan.features as Record<string, unknown>)
             : {};
+        const catalogDef = findApprovedPlanByCode(normalizedCode);
 
         // Never auto-enable multiBranch (still under development).
         const mergedFeatures: Record<string, unknown> = {
+          ...(catalogDef ? catalogDef.features : {}),
           ...existingFeatures,
           multiBranch: false,
         };
 
         const monthlyVal =
-          incoming.monthlyPrice ?? incoming.price ?? (existingPlan ? Number(existingPlan.monthlyPrice) : 0);
+          incoming.monthlyPrice ??
+          incoming.price ??
+          (existingPlan ? Number(existingPlan.monthlyPrice) : catalogDef?.monthlyPrice ?? 0);
         const yearlyVal =
-          incoming.yearlyPrice ?? (existingPlan ? Number(existingPlan.yearlyPrice) : Math.round(monthlyVal * 10 * 100) / 100);
+          incoming.yearlyPrice ??
+          (existingPlan
+            ? Number(existingPlan.yearlyPrice)
+            : catalogDef?.yearlyPrice ?? Math.round(monthlyVal * 10 * 100) / 100);
         const limits = incoming.usageLimits || {};
 
-        const maxDoctors = limits.maxDoctors ?? existingPlan?.maxDoctors ?? 2;
-        const maxStaff = limits.maxStaff ?? existingPlan?.maxStaff ?? 3;
-        const maxUsers = limits.maxUsers ?? existingPlan?.maxUsers ?? maxDoctors + maxStaff;
-        const maxBranches = existingPlan?.maxBranches ?? 1;
+        const maxDoctors = limits.maxDoctors ?? existingPlan?.maxDoctors ?? catalogDef?.maxDoctors ?? 2;
+        const maxStaff = limits.maxStaff ?? existingPlan?.maxStaff ?? catalogDef?.maxStaff ?? 3;
+        const maxUsers = limits.maxUsers ?? existingPlan?.maxUsers ?? catalogDef?.maxUsers ?? maxDoctors + maxStaff;
+        const maxBranches = existingPlan?.maxBranches ?? catalogDef?.maxBranches ?? 1;
 
         const savedPlan = existingPlan
           ? await tx.plan.update({
@@ -588,6 +657,24 @@ export async function processSuriixIntegrationEvent(
                   ? SubscriptionStatus.ACTIVE
                   : SubscriptionStatus.TRIAL;
 
+        // Resolve or auto-provision plan from the approved catalog before creating clinic & owner
+        // so clinic specialty and owner permissions match the subscribed plan entitlements.
+        const rawPlanCode = (event.plan?.code || "basic").trim().toLowerCase();
+        const plan = await resolveOrProvisionPlan(tx, rawPlanCode, {
+          allowBasicFallback: true,
+        });
+
+        if (!plan) {
+          throw new IntegrationConflictError(
+            "PLAN_NOT_FOUND",
+            `No matching plan found in Suriix Clinic for code '${rawPlanCode}'.`
+          );
+        }
+
+        const planFeatures = parsePlanFeatures(plan.features);
+        const specialtyLabels = getSpecialtyLabelForTrack(planFeatures.specialtyTrack);
+        const ownerPermissions = buildOwnerPermissionsForFeatures(planFeatures);
+
         if (!clinic) {
           clinic = await tx.clinic.create({
             data: {
@@ -595,12 +682,12 @@ export async function processSuriixIntegrationEvent(
               externalCustomerId: customer.id,
               nameAr: clinicDisplayName,
               nameEn: clinicDisplayName,
-              specialtyAr: "عيادة عامة",
-              specialtyEn: "General Clinic",
+              specialtyAr: specialtyLabels.ar,
+              specialtyEn: specialtyLabels.en,
               phone: customer.phone ?? null,
               email: normalizedEmail,
               status: targetClinicStatus,
-              multiBranchEnabled: (event.plan?.code || "").toLowerCase().includes("enterprise"),
+              multiBranchEnabled: false,
             },
           });
         } else if (shouldActivate && clinic.status !== ClinicStatus.ACTIVE) {
@@ -620,7 +707,7 @@ export async function processSuriixIntegrationEvent(
               fullName: customer.fullName,
               passwordHash: hashPassword(randomPassword),
               role: UserRole.CLINIC_OWNER,
-              permissions: ["users.manage", "patients", "appointments", "billing", "reports", "settings"],
+              permissions: ownerPermissions,
               isActive: true,
             },
             include: { clinic: true },
@@ -637,22 +724,6 @@ export async function processSuriixIntegrationEvent(
           });
           activationTokenIssued = true;
           linkedExistingUser = false;
-        }
-
-        // Resolve plan by code (case-insensitive), falling back to basic.
-        const rawPlanCode = (event.plan?.code || "basic").trim().toLowerCase();
-        const plan =
-          (await tx.plan.findFirst({
-            where: { code: { equals: rawPlanCode, mode: "insensitive" } },
-          })) ||
-          (await tx.plan.findUnique({ where: { code: "basic" } })) ||
-          (await tx.plan.findFirst({ orderBy: { sortOrder: "asc" } }));
-
-        if (!plan) {
-          throw new IntegrationConflictError(
-            "PLAN_NOT_FOUND",
-            `No matching plan found in Suriix Clinic for code '${rawPlanCode}'.`
-          );
         }
 
         const durationDays =
@@ -819,8 +890,8 @@ export async function processSuriixIntegrationEvent(
             "PLAN_CHANGED requires plan.code."
           );
         }
-        const nextPlan = await tx.plan.findFirst({
-          where: { code: { equals: rawPlanCode, mode: "insensitive" } },
+        const nextPlan = await resolveOrProvisionPlan(tx, rawPlanCode, {
+          allowBasicFallback: false,
         });
         if (!nextPlan) {
           throw new IntegrationConflictError(
@@ -828,6 +899,15 @@ export async function processSuriixIntegrationEvent(
             `No matching plan found in Suriix Clinic for code '${rawPlanCode}'.`
           );
         }
+
+        // Keep clinic owner permissions synced with the new plan entitlements.
+        const nextOwnerPerms = buildOwnerPermissionsForFeatures(
+          parsePlanFeatures(nextPlan.features)
+        );
+        await tx.user.updateMany({
+          where: { clinicId: existingSub.clinicId, role: UserRole.CLINIC_OWNER },
+          data: { permissions: nextOwnerPerms },
+        });
 
         const billingCycle = mapBillingCycle(
           event.subscription.billingCycle || event.plan?.billingCycle,
@@ -901,8 +981,8 @@ export async function processSuriixIntegrationEvent(
 
         let nextPlanId = existingSub.planId;
         if (event.plan?.code) {
-          const foundPlan = await tx.plan.findFirst({
-            where: { code: { equals: event.plan.code.trim().toLowerCase(), mode: "insensitive" } },
+          const foundPlan = await resolveOrProvisionPlan(tx, event.plan.code, {
+            allowBasicFallback: false,
           });
           if (foundPlan) nextPlanId = foundPlan.id;
         }
