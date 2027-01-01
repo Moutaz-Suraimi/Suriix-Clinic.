@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { IdleSessionGuard } from "@/components/auth/idle-session-guard";
-import { ClinicIntro } from "@/components/intro/clinic-intro";
 
 interface AppShellProps {
   children: ReactNode;
@@ -34,7 +33,6 @@ export function AppShell({ children }: AppShellProps) {
   if (isStandalone) {
     return (
       <div className="min-h-screen w-full bg-canvas text-ink">
-        {!isPublicQueueTicket && <ClinicIntro />}
         {children}
       </div>
     );
@@ -42,7 +40,6 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen w-full bg-canvas text-ink">
-      <ClinicIntro />
       <IdleSessionGuard loginPath="/login" />
       <Sidebar
         collapsed={sidebarCollapsed}
