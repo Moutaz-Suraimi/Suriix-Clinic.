@@ -45,7 +45,8 @@ export async function POST(request: Request) {
   const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   const userAgent = request.headers.get("user-agent") ?? null;
 
-  const user = await prisma.user.findUnique({
+  try {
+    const user = await prisma.user.findUnique({
     where: { username },
     include: {
       clinic: {
@@ -133,17 +134,33 @@ export async function POST(request: Request) {
     ipAddress,
   });
 
-  return NextResponse.json({
-    redirectTo: getHomeRouteForUser({ role: user.role, permissions: user.permissions }),
-    user: {
-      id: user.id,
-      username: user.username,
-      fullName: user.fullName,
-      role: user.role,
-      clinicId: user.clinicId,
-      clinicNameAr: user.clinic?.nameAr ?? null,
-      clinicNameEn: user.clinic?.nameEn ?? null,
-      permissions: user.permissions,
-    },
-  });
+    return NextResponse.json({
+      redirectTo: getHomeRouteForUser({ role: user.role, permissions: user.permissions }),
+      user: {
+        id: user.id,
+        username: user.username,
+        fullName: user.fullName,
+        role: user.role,
+        clinicId: user.clinicId,
+        clinicNameAr: user.clinic?.nameAr ?? null,
+        clinicNameEn: user.clinic?.nameEn ?? null,
+        permissions: user.permissions,
+      },
+    });
+  } catch (err) {
+    const errObj = err as { code?: string; name?: string; message?: string };
+    const code = errObj.code || errObj.name || "SERVER_ERROR";
+    const safeMsg = String(errObj.message || "Login failed")
+      .replace(/postgres(ql)?:\/\/\S+/gi, "[REDACTED_URL]")
+      .slice(0, 200);
+    console.error("[AUTH_LOGIN_ERROR]", code, safeMsg);
+    return NextResponse.json(
+      {
+        error: "DATABASE_ERROR",
+        code,
+        message: `تعذّر الاتصال بقاعدة البيانات (${code}).`,
+      },
+      { status: 500 }
+    );
+  }
 }

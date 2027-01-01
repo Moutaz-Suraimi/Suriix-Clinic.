@@ -217,12 +217,12 @@ function MetricCard({
   value: number;
 }) {
   return (
-    <article className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-5">
-      <div>
-        <span className="text-xs text-ink-secondary">{label}</span>
+    <article className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-5">
+      <div className="min-w-0">
+        <span className="block truncate text-xs text-ink-secondary">{label}</span>
         <p className="mt-1.5 font-mono text-2xl font-medium text-ink tabular-nums">{value}</p>
       </div>
-      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface-raised text-accent-ink">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-accent-ink">
         <Icon className="h-[18px] w-[18px]" strokeWidth={1.5} />
       </span>
     </article>
