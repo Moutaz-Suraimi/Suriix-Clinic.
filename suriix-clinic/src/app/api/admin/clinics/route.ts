@@ -83,7 +83,14 @@ export async function GET(request: Request) {
       multiBranchEnabled: true,
       createdAt: true,
       users: {
-        select: { id: true, fullName: true, username: true, role: true, isActive: true },
+        select: {
+          id: true,
+          fullName: true,
+          username: true,
+          email: true,
+          role: true,
+          isActive: true,
+        },
       },
       subscriptions: {
         orderBy: { endsAt: "desc" },
@@ -91,10 +98,14 @@ export async function GET(request: Request) {
         select: {
           id: true,
           status: true,
+          paymentStatus: true,
           billingCycle: true,
+          priceSnapshot: true,
+          currency: true,
           startsAt: true,
           endsAt: true,
           externalSubscriptionId: true,
+          notes: true,
           plan: {
             select: {
               code: true,
@@ -130,14 +141,24 @@ export async function GET(request: Request) {
       multiBranchEnabled: c.multiBranchEnabled,
       createdAt: c.createdAt,
       owner: owner
-        ? { id: owner.id, fullName: owner.fullName, username: owner.username }
+        ? {
+            id: owner.id,
+            fullName: owner.fullName,
+            username: owner.username,
+            email: owner.email,
+          }
         : null,
       counts: {
         doctors: doctorsCount,
         staff: staffCount,
         totalActiveUsers: c.users.filter((u) => u.isActive).length,
       },
-      subscription: sub,
+      subscription: sub
+        ? {
+            ...sub,
+            priceSnapshot: Number(sub.priceSnapshot),
+          }
+        : null,
     };
   });
 

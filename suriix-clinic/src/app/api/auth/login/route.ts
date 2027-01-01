@@ -46,14 +46,19 @@ export async function POST(request: Request) {
   const userAgent = request.headers.get("user-agent") ?? null;
 
   try {
-    const user = await prisma.user.findUnique({
-    where: { username },
-    include: {
-      clinic: {
-        select: { id: true, status: true, nameAr: true, nameEn: true },
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { username: { equals: username, mode: "insensitive" } },
+          { email: { equals: username, mode: "insensitive" } },
+        ],
       },
-    },
-  });
+      include: {
+        clinic: {
+          select: { id: true, status: true, nameAr: true, nameEn: true },
+        },
+      },
+    });
 
   if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
     await recordAuditLog({

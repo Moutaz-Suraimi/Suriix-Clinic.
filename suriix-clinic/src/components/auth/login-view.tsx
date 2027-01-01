@@ -162,7 +162,7 @@ export function LoginView() {
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-ink-secondary">
-              {isAr ? "اسم المستخدم" : "Username"}
+              {isAr ? "اسم المستخدم أو البريد الإلكتروني" : "Username or email"}
             </span>
             <input
               type="text"

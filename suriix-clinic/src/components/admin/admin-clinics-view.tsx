@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, X, AlertCircle, CheckCircle2, Ban, Power, Search } from "lucide-react";
+import { Plus, X, AlertCircle, CheckCircle2, Ban, Power, Search, KeyRound, Copy } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
@@ -16,13 +16,37 @@ interface ClinicRow {
   email: string | null;
   status: "ACTIVE" | "SUSPENDED" | "TRIAL" | "PENDING";
   createdAt: string;
-  owner: { id: string; fullName: string; username: string } | null;
+  owner: { id: string; fullName: string; username: string; email: string | null } | null;
   counts: { doctors: number; staff: number; totalActiveUsers: number };
   subscription: {
+    id: string;
     status: string;
+    paymentStatus: string;
+    billingCycle: string;
+    priceSnapshot: number;
+    currency: string;
+    startsAt: string;
     endsAt: string;
-    plan: { code: string; nameAr: string; nameEn: string };
+    externalSubscriptionId: string | null;
+    plan: {
+      code: string;
+      nameAr: string;
+      nameEn: string;
+      maxDoctors: number;
+      maxStaff: number;
+      maxUsers: number;
+    };
   } | null;
+}
+
+interface IssuedCredentials {
+  clinicName: string;
+  username: string;
+  email: string | null;
+  temporaryPassword: string;
+  activationUrl: string;
+  loginUrl: string;
+  expiresAt: string;
 }
 
 const statusTone: Record<ClinicRow["status"], BadgeTone> = {
@@ -54,6 +78,57 @@ export function AdminClinicsView() {
 
   const [suspendTarget, setSuspendTarget] = useState<ClinicRow | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
+  const [issuingId, setIssuingId] = useState<string | null>(null);
+  const [issuedCreds, setIssuedCreds] = useState<IssuedCredentials | null>(null);
+
+  async function handleIssueCredentials(clinic: ClinicRow) {
+    if (!clinic.owner) return;
+    setIssuingId(clinic.owner.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/users/${clinic.owner.id}/issue-credentials`, {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: { username: string; email: string | null };
+        temporaryPassword?: string;
+        activationUrl?: string;
+        loginUrl?: string;
+        expiresAt?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.temporaryPassword || !data.user) {
+        setBanner({
+          type: "err",
+          text: data.message || (isAr ? "تعذّر إصدار بيانات الدخول." : "Failed to issue credentials."),
+        });
+        return;
+      }
+      setIssuedCreds({
+        clinicName: clinic.nameAr,
+        username: data.user.username,
+        email: data.user.email,
+        temporaryPassword: data.temporaryPassword,
+        activationUrl: data.activationUrl || "",
+        loginUrl: data.loginUrl || "",
+        expiresAt: data.expiresAt || "",
+      });
+    } finally {
+      setIssuingId(null);
+    }
+  }
+
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setBanner({
+        type: "ok",
+        text: isAr ? "تم النسخ إلى الحافظة." : "Copied to clipboard.",
+      });
+    } catch {
+      // Ignore clipboard errors
+    }
+  }
 
   async function refreshClinics() {
     const res = await fetch("/api/admin/clinics");
@@ -280,10 +355,41 @@ export function AdminClinicsView() {
                       <p className="font-mono text-[11px] text-ink-muted"><bdi dir="ltr">{c.slug}</bdi> · {c.specialtyAr}</p>
                     </td>
                     <td className="px-4 py-3 text-xs text-ink-secondary">
-                      {c.owner ? `${c.owner.fullName} (${c.owner.username})` : "—"}
+                      {c.owner ? (
+                        <div className="flex flex-col gap-0.5 leading-tight">
+                          <span className="font-medium text-ink">{c.owner.fullName}</span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            <bdi dir="ltr">{c.owner.username}</bdi>
+                          </span>
+                          {c.owner.email && (
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              <bdi dir="ltr">{c.owner.email}</bdi>
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-ink">
-                      {c.subscription ? (isAr ? c.subscription.plan.nameAr : c.subscription.plan.nameEn) : "—"}
+                      {c.subscription ? (
+                        <div className="flex flex-col gap-0.5 leading-tight">
+                          <span className="font-medium">
+                            {isAr ? c.subscription.plan.nameAr : c.subscription.plan.nameEn}
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            <bdi dir="ltr">
+                              {c.subscription.priceSnapshot} {c.subscription.currency}
+                            </bdi>{" "}
+                            · {c.subscription.billingCycle} · {c.subscription.paymentStatus}
+                          </span>
+                          <span className="font-mono text-[10px] text-ink-muted">
+                            {c.subscription.startsAt.slice(0, 10)} → {c.subscription.endsAt.slice(0, 10)}
+                          </span>
+                        </div>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-ink-secondary tabular-nums">
                       {c.counts.doctors}D / {c.counts.staff}S
@@ -293,6 +399,18 @@ export function AdminClinicsView() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {c.owner && (
+                          <button
+                            type="button"
+                            disabled={issuingId === c.owner.id}
+                            onClick={() => void handleIssueCredentials(c)}
+                            title={isAr ? "توليد كلمة مرور مؤقتة ورابط تفعيل" : "Issue temporary password"}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-accent-border bg-accent-soft px-2.5 text-xs font-medium text-accent-ink hover:bg-accent hover:text-white disabled:opacity-50"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            <span>{isAr ? "بيانات الدخول" : "Credentials"}</span>
+                          </button>
+                        )}
                         {c.status === "SUSPENDED" ? (
                           <button type="button" onClick={() => handleActivate(c)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-xs text-[var(--positive-text)]">
                             <Power className="h-3.5 w-3.5" />
@@ -313,6 +431,90 @@ export function AdminClinicsView() {
           </table>
         </div>
       </section>
+
+      {issuedCreds && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-accent-border bg-surface p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-medium text-ink">
+                {isAr
+                  ? `بيانات دخول المالك — ${issuedCreds.clinicName}`
+                  : `Owner Credentials — ${issuedCreds.clinicName}`}
+              </h3>
+              <p className="mt-1 text-xs text-ink-muted">
+                {isAr
+                  ? "تظهر كلمة المرور المؤقتة مرة واحدة فقط لأسباب أمنية ولا تُخزَّن كنص واضح. يستطيع المالك تغييرها من داخل /settings."
+                  : "Shown ONCE for security (only the hash is stored). The owner can change it anytime in /settings."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIssuedCreds(null)}
+              className="rounded-lg p-1 text-ink-muted hover:text-ink"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/50 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <span className="text-ink-muted">{isAr ? "اسم المستخدم" : "Username"}</span>
+                <p className="font-mono text-sm font-medium text-ink">
+                  <bdi dir="ltr">{issuedCreds.username}</bdi>
+                </p>
+              </div>
+              <button type="button" onClick={() => void copyText(issuedCreds.username)} className="rounded-lg border border-line p-1.5 text-ink-secondary hover:text-ink">
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/50 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <span className="text-ink-muted">{isAr ? "كلمة المرور المؤقتة" : "Temporary password"}</span>
+                <p className="font-mono text-sm font-medium text-accent-ink">
+                  <bdi dir="ltr">{issuedCreds.temporaryPassword}</bdi>
+                </p>
+              </div>
+              <button type="button" onClick={() => void copyText(issuedCreds.temporaryPassword)} className="rounded-lg border border-line p-1.5 text-ink-secondary hover:text-ink">
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {issuedCreds.activationUrl && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/50 px-3.5 py-2.5 text-xs">
+              <div className="min-w-0">
+                <span className="text-ink-muted">
+                  {isAr ? "رابط تعيين كلمة المرور (صالح 48 ساعة)" : "Set-password link (48h)"}
+                </span>
+                <p className="truncate font-mono text-[11px] text-ink">
+                  <bdi dir="ltr">{issuedCreds.activationUrl}</bdi>
+                </p>
+              </div>
+              <button type="button" onClick={() => void copyText(issuedCreds.activationUrl)} className="shrink-0 rounded-lg border border-line p-1.5 text-ink-secondary hover:text-ink">
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                void copyText(
+                  `${isAr ? "رابط الدخول" : "Login"}: ${issuedCreds.loginUrl}\n${isAr ? "اسم المستخدم" : "Username"}: ${issuedCreds.username}\n${issuedCreds.email ? `${isAr ? "البريد" : "Email"}: ${issuedCreds.email}\n` : ""}${isAr ? "كلمة المرور المؤقتة" : "Temporary password"}: ${issuedCreds.temporaryPassword}\n${isAr ? "رابط التفعيل المباشر" : "Activation link"}: ${issuedCreds.activationUrl}`
+                )
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-medium text-white hover:bg-accent-hover"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>{isAr ? "نسخ جميع بيانات الدخول" : "Copy all credentials"}</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {suspendTarget && (
         <form onSubmit={handleSuspendSubmit} className="flex flex-col gap-3 rounded-2xl border border-[var(--danger-text)]/30 bg-surface p-5 sm:flex-row sm:items-end">
