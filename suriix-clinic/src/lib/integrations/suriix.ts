@@ -443,9 +443,18 @@ export async function processSuriixIntegrationEvent(
         );
       }
 
+      const isSyncMissingSub =
+        event.eventType === "SUBSCRIPTION_SYNC" &&
+        Boolean(event.customer) &&
+        !(await tx.subscription.findUnique({
+          where: { externalSubscriptionId: event.subscription.id },
+          select: { id: true },
+        }));
+
       if (
         event.eventType === "SUBSCRIPTION_APPROVED" ||
-        event.eventType === "CLINIC_CREATE"
+        event.eventType === "CLINIC_CREATE" ||
+        isSyncMissingSub
       ) {
         if (!event.customer) {
           throw new IntegrationConflictError(
@@ -554,11 +563,30 @@ export async function processSuriixIntegrationEvent(
           }
         }
 
-        const shouldActivate = event.activateImmediately !== false;
-        const targetClinicStatus = shouldActivate ? ClinicStatus.ACTIVE : ClinicStatus.PENDING;
-        const targetSubStatus = shouldActivate
-          ? SubscriptionStatus.ACTIVE
-          : SubscriptionStatus.TRIAL;
+        const incomingSyncStatus = (subData.status || "").trim().toUpperCase();
+        const shouldActivate =
+          event.eventType === "SUBSCRIPTION_SYNC"
+            ? incomingSyncStatus === "ACTIVE"
+            : event.activateImmediately !== false;
+        const targetClinicStatus =
+          event.eventType === "SUBSCRIPTION_SYNC" &&
+          (incomingSyncStatus === "SUSPENDED" ||
+            incomingSyncStatus === "EXPIRED" ||
+            incomingSyncStatus === "CANCELLED")
+            ? ClinicStatus.SUSPENDED
+            : shouldActivate
+              ? ClinicStatus.ACTIVE
+              : ClinicStatus.PENDING;
+        const targetSubStatus =
+          event.eventType === "SUBSCRIPTION_SYNC" && incomingSyncStatus === "SUSPENDED"
+            ? SubscriptionStatus.SUSPENDED
+            : event.eventType === "SUBSCRIPTION_SYNC" && incomingSyncStatus === "EXPIRED"
+              ? SubscriptionStatus.EXPIRED
+              : event.eventType === "SUBSCRIPTION_SYNC" && incomingSyncStatus === "CANCELLED"
+                ? SubscriptionStatus.CANCELLED
+                : shouldActivate
+                  ? SubscriptionStatus.ACTIVE
+                  : SubscriptionStatus.TRIAL;
 
         if (!clinic) {
           clinic = await tx.clinic.create({
@@ -678,7 +706,10 @@ export async function processSuriixIntegrationEvent(
         await tx.auditLog.create({
           data: {
             clinicId: clinic.id,
-            action: "INTEGRATION_SUBSCRIPTION_APPROVED",
+            action:
+              event.eventType === "SUBSCRIPTION_SYNC"
+                ? "INTEGRATION_SUBSCRIPTION_SYNC_PROVISIONED"
+                : "INTEGRATION_SUBSCRIPTION_APPROVED",
             entityType: "Subscription",
             entityId: subscription.id,
             metadata: toPrismaJson({
