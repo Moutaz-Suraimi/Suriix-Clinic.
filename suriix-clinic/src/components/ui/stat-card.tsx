@@ -5,7 +5,7 @@ interface StatCardProps {
   label: string;
   value: string;
   delta?: string;
-  demoTag: string;
+  demoTag?: string;
   icon: LucideIcon;
   accent?: boolean;
   className?: string;
@@ -50,12 +50,16 @@ export function StatCard({
         </span>
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
-        <span className="truncate text-xs text-ink-muted">{delta ?? ""}</span>
-        <span className="shrink-0 rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-          {demoTag}
-        </span>
-      </div>
+      {(delta || demoTag) && (
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+          <span className="truncate text-xs text-ink-muted">{delta ?? ""}</span>
+          {demoTag && (
+            <span className="shrink-0 rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+              {demoTag}
+            </span>
+          )}
+        </div>
+      )}
     </article>
   );
 }

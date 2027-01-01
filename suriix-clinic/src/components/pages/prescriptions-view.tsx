@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Share2,
@@ -11,13 +11,7 @@ import {
   X,
   AlertCircle,
 } from "lucide-react";
-import {
-  ACTIVE_DEMO_CLINIC_ID,
-  DEMO_CLINIC_PROFILE,
-  DEMO_PATIENTS,
-} from "@/data/demo-data";
 import { PageHeader } from "@/components/ui/page-header";
-import { EmptyNotice } from "@/components/ui/empty-notice";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { useApp } from "@/providers/app-providers";
@@ -31,65 +25,32 @@ interface MedicationDraft {
   instructions: string;
 }
 
-interface RxRevision {
-  revisionNumber: number;
-  reason: string;
-  editedAt: string;
-  editedBy: string;
-}
-
-interface DemoPrescription {
+interface PatientOption {
   id: string;
-  clinicId: string;
-  referenceNumber: string;
-  patientCode: string;
-  patientLabelAr: string;
-  patientLabelEn: string;
-  doctorNameAr: string;
-  doctorNameEn: string;
-  diagnosis: string;
-  generalNotes: string;
-  status: "DRAFT" | "APPROVED" | "CANCELLED";
-  date: string;
-  items: MedicationDraft[];
-  revisions: RxRevision[];
+  fileCode: string;
+  fullName: string;
 }
 
-const INITIAL_DEMO_RX: DemoPrescription[] = [
-  {
-    id: "rx-demo-1",
-    clinicId: ACTIVE_DEMO_CLINIC_ID,
-    referenceNumber: "RX-20261222-DEMO01",
-    patientCode: "DEMO-PT-001",
-    patientLabelAr: "ملف تجريبي #001",
-    patientLabelEn: "Demo Profile #001",
-    doctorNameAr: "طبيب تجريبي A",
-    doctorNameEn: "Demo Clinician A",
-    diagnosis: "حالة تجريبية للعرض البصري فقط",
-    generalNotes: "مثال لنص إرشادات الطبيب العامة للعرض فقط.",
-    status: "APPROVED",
-    date: "2026-12-22",
-    items: [
-      {
-        medicationName: "Demo Medication A",
-        dosage: "500 mg",
-        route: "Oral",
-        duration: "5 days",
-        instructions: "After meals (demo placeholder)",
-      },
-      {
-        medicationName: "Demo Medication B",
-        dosage: "1 tablet",
-        route: "Oral",
-        duration: "7 days",
-        instructions: "Once daily (demo placeholder)",
-      },
-    ],
-    revisions: [],
-  },
-];
+interface RealPrescription {
+  id: string;
+  referenceNumber: string;
+  diagnosis: string | null;
+  generalNotes: string | null;
+  status: "DRAFT" | "APPROVED" | "CANCELLED";
+  createdAt: string;
+  patient: { id: string; fileCode: string; fullName: string };
+  doctor: { id: string; fullName: string };
+  items: MedicationDraft[];
+  revisions: Array<{
+    id: string;
+    revisionNumber: number;
+    reason: string;
+    createdAt: string;
+    editedBy: { id: string; fullName: string };
+  }>;
+}
 
-const statusTone: Record<DemoPrescription["status"], BadgeTone> = {
+const statusTone: Record<RealPrescription["status"], BadgeTone> = {
   DRAFT: "warning",
   APPROVED: "positive",
   CANCELLED: "danger",
@@ -122,25 +83,65 @@ export function PrescriptionsView() {
   const { locale, dict } = useApp();
   const isAr = locale === "ar";
 
-  const [prescriptions, setPrescriptions] = useState<DemoPrescription[]>(INITIAL_DEMO_RX);
-  const [selectedId, setSelectedId] = useState<string>(INITIAL_DEMO_RX[0].id);
+  const [prescriptions, setPrescriptions] = useState<RealPrescription[]>([]);
+  const [patients, setPatients] = useState<PatientOption[]>([]);
+  const [clinicName, setClinicName] = useState<string>("Suriix Clinic");
+  const [clinicPhone, setClinicPhone] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string>("");
   const [showCreate, setShowCreate] = useState(false);
 
-  const [patientCode, setPatientCode] = useState(DEMO_PATIENTS[0].id);
+  const [patientId, setPatientId] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [generalNotes, setGeneralNotes] = useState("");
   const [items, setItems] = useState<MedicationDraft[]>([emptyMed()]);
+  const [saving, setSaving] = useState(false);
 
   const [amendReason, setAmendReason] = useState("");
   const [showAmend, setShowAmend] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch("/api/prescriptions").then((r) => (r.ok ? r.json() : { prescriptions: [] })),
+      fetch("/api/patients").then((r) => (r.ok ? r.json() : { patients: [] })),
+      fetch("/api/clinic/context").then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([rxData, ptData, ctxData]) => {
+        if (!active) return;
+        const list = (rxData?.prescriptions ?? []) as RealPrescription[];
+        const pts = (ptData?.patients ?? []) as PatientOption[];
+        setPrescriptions(list);
+        setPatients(pts);
+        if (list[0]) setSelectedId(list[0].id);
+        if (pts[0]) setPatientId(pts[0].id);
+        if (ctxData?.clinic) {
+          setClinicName(
+            isAr
+              ? ctxData.clinic.nameAr
+              : ctxData.clinic.nameEn || ctxData.clinic.nameAr
+          );
+          setClinicPhone(ctxData.clinic.phone || "");
+        }
+      })
+      .catch(() => {
+        if (active) setFeedback(isAr ? "تعذّر تحميل الوصفات الطبية." : "Failed to load prescriptions.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAr]);
+
   const selected = useMemo(
-    () => prescriptions.find((rx) => rx.id === selectedId) ?? prescriptions[0],
+    () => prescriptions.find((rx) => rx.id === selectedId) ?? prescriptions[0] ?? null,
     [prescriptions, selectedId]
   );
 
-  function statusLabel(status: DemoPrescription["status"]) {
+  function statusLabel(status: RealPrescription["status"]) {
     if (status === "DRAFT") return isAr ? "مسودة" : "Draft";
     if (status === "APPROVED") return isAr ? "معتمدة" : "Approved";
     return isAr ? "ملغاة" : "Cancelled";
@@ -160,7 +161,11 @@ export function PrescriptionsView() {
     );
   }
 
-  function handleCreate(approveImmediately: boolean) {
+  async function handleCreate(approveImmediately: boolean) {
+    if (!patientId) {
+      setFeedback(isAr ? "يرجى إضافة مريض أولاً من صفحة المرضى." : "Please add a patient first.");
+      return;
+    }
     const validItems = items.filter(
       (item) => item.medicationName.trim() && item.dosage.trim() && item.duration.trim()
     );
@@ -173,54 +178,76 @@ export function PrescriptionsView() {
       return;
     }
 
-    const patient = DEMO_PATIENTS.find((p) => p.id === patientCode) ?? DEMO_PATIENTS[0];
-    const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10);
-    const refCode = `RX-${dateStr.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    const created: DemoPrescription = {
-      id: `rx-demo-${Date.now()}`,
-      clinicId: ACTIVE_DEMO_CLINIC_ID,
-      referenceNumber: refCode,
-      patientCode: patient.id,
-      patientLabelAr: patient.label.ar,
-      patientLabelEn: patient.label.en,
-      doctorNameAr: "طبيب تجريبي A",
-      doctorNameEn: "Demo Clinician A",
-      diagnosis: diagnosis.trim(),
-      generalNotes: generalNotes.trim(),
-      status: approveImmediately ? "APPROVED" : "DRAFT",
-      date: dateStr,
-      items: validItems,
-      revisions: [],
-    };
-
-    setPrescriptions((prev) => [created, ...prev]);
-    setSelectedId(created.id);
-    setShowCreate(false);
-    setDiagnosis("");
-    setGeneralNotes("");
-    setItems([emptyMed()]);
-    setFeedback(
-      isAr
-        ? `تم إنشاء الوصفة (${refCode}) في وضع المعاينة المحلية. الربط الفعلي مع PostgreSQL يفعّل عند ضبط DATABASE_URL.`
-        : `Created prescription (${refCode}) in local preview. Live persistence activates once DATABASE_URL is set.`
-    );
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/prescriptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patientId,
+          diagnosis: diagnosis.trim() || undefined,
+          generalNotes: generalNotes.trim() || undefined,
+          approveImmediately,
+          items: validItems,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        prescription?: RealPrescription;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.prescription) {
+        setFeedback(
+          data.error === "FORBIDDEN"
+            ? isAr
+              ? "إنشاء الوصفات متاح للطبيب أو مالك العيادة فقط."
+              : "Only doctors or the clinic owner can create prescriptions."
+            : data.message || (isAr ? "تعذّر إنشاء الوصفة." : "Failed to create prescription.")
+        );
+        return;
+      }
+      setPrescriptions((prev) => [data.prescription!, ...prev]);
+      setSelectedId(data.prescription.id);
+      setShowCreate(false);
+      setDiagnosis("");
+      setGeneralNotes("");
+      setItems([emptyMed()]);
+      setFeedback(
+        isAr
+          ? `تم حفظ الوصفة ${data.prescription.referenceNumber} في قاعدة البيانات.`
+          : `Saved prescription ${data.prescription.referenceNumber}.`
+      );
+    } catch {
+      setFeedback(isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.");
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function handleApproveSelected() {
+  async function handleApproveSelected() {
     if (!selected || selected.status !== "DRAFT") return;
-    setPrescriptions((prev) =>
-      prev.map((rx) => (rx.id === selected.id ? { ...rx, status: "APPROVED" } : rx))
-    );
-    setFeedback(
-      isAr
-        ? "تم اعتماد الوصفة في المعاينة المحلية وتسجيل الحدث."
-        : "Prescription approved in local preview."
-    );
+    try {
+      const res = await fetch(`/api/prescriptions/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE" }),
+      });
+      if (!res.ok) {
+        setFeedback(isAr ? "تعذّر اعتماد الوصفة." : "Failed to approve prescription.");
+        return;
+      }
+      const data = (await res.json()) as { prescription: RealPrescription };
+      setPrescriptions((prev) =>
+        prev.map((rx) => (rx.id === selected.id ? data.prescription : rx))
+      );
+      setFeedback(isAr ? "تم اعتماد الوصفة بنجاح." : "Prescription approved.");
+    } catch {
+      setFeedback(isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.");
+    }
   }
 
-  function handleAmendSubmit() {
+  async function handleAmendSubmit() {
     if (!selected) return;
     if (amendReason.trim().length < 3) {
       setFeedback(
@@ -230,26 +257,28 @@ export function PrescriptionsView() {
       );
       return;
     }
-
-    setPrescriptions((prev) =>
-      prev.map((rx) => {
-        if (rx.id !== selected.id) return rx;
-        const nextRevision: RxRevision = {
-          revisionNumber: rx.revisions.length + 1,
-          reason: amendReason.trim(),
-          editedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
-          editedBy: isAr ? "طبيب تجريبي A" : "Demo Clinician A",
-        };
-        return { ...rx, revisions: [nextRevision, ...rx.revisions] };
-      })
-    );
-    setAmendReason("");
-    setShowAmend(false);
-    setFeedback(
-      isAr
-        ? "تم تسجيل سبب التعديل في سجل مراجعات الوصفة (Audit Trail)."
-        : "Amendment reason recorded in the prescription revision log."
-    );
+    try {
+      const res = await fetch(`/api/prescriptions/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: amendReason.trim() }),
+      });
+      if (!res.ok) {
+        setFeedback(isAr ? "تعذّر توثيق التعديل." : "Failed to record amendment.");
+        return;
+      }
+      const data = (await res.json()) as { prescription: RealPrescription };
+      setPrescriptions((prev) =>
+        prev.map((rx) => (rx.id === selected.id ? data.prescription : rx))
+      );
+      setAmendReason("");
+      setShowAmend(false);
+      setFeedback(
+        isAr ? "تم تسجيل سبب التعديل في سجل المراجعات." : "Amendment recorded in audit trail."
+      );
+    } catch {
+      setFeedback(isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.");
+    }
   }
 
   return (
@@ -259,10 +288,9 @@ export function PrescriptionsView() {
           title={dict.nav.prescriptions}
           subtitle={
             isAr
-              ? "إنشاء واعتماد وطباعة الوصفات الطبية الإلكترونية مع حفظ سجل التعديلات"
-              : "Create, approve, and print electronic prescriptions with audit revision tracking"
+              ? "إنشاء واعتماد وطباعة الوصفات الطبية الإلكترونية الفعلية من قاعدة البيانات"
+              : "Create, approve, and print live electronic prescriptions from the database"
           }
-          badge={dict.brand.demoTag}
           actions={
             <button
               type="button"
@@ -276,15 +304,6 @@ export function PrescriptionsView() {
               )}
               <span>{isAr ? "وصفة جديدة" : "New prescription"}</span>
             </button>
-          }
-        />
-
-        <EmptyNotice
-          title={isAr ? "وضع المعاينة — المرحلة 3" : "Preview Mode — Stage 3"}
-          description={
-            isAr
-              ? "الطبيب وحده يملك صلاحية إنشاء أو اعتماد الوصفة من جهة الخادم (/api/prescriptions). الحفظ الفعلي في PostgreSQL وسجل AuditLog يتفعلان فور ضبط DATABASE_URL."
-              : "Only doctors/owners can create or approve prescriptions server-side (/api/prescriptions). Live PostgreSQL persistence and AuditLog activate once DATABASE_URL is configured."
           }
         />
 
@@ -313,135 +332,147 @@ export function PrescriptionsView() {
               {isAr ? "إنشاء وصفة طبية جديدة" : "Create new prescription"}
             </h2>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-ink-secondary">
-                  {isAr ? "ملف المريض" : "Patient file"}
-                </span>
-                <select
-                  value={patientCode}
-                  onChange={(e) => setPatientCode(e.target.value)}
-                  className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
-                >
-                  {DEMO_PATIENTS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id} — {p.label[locale]}
-                    </option>
+            {patients.length === 0 ? (
+              <p className="text-xs text-ink-muted">
+                {isAr
+                  ? "لا يوجد مرضى مسجلون بعد. أضف مريضاً من صفحة المرضى أولاً."
+                  : "No patients registered yet. Please add a patient first."}
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-ink-secondary">
+                      {isAr ? "ملف المريض" : "Patient file"}
+                    </span>
+                    <select
+                      value={patientId}
+                      onChange={(e) => setPatientId(e.target.value)}
+                      className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
+                    >
+                      {patients.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.fileCode} — {p.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-ink-secondary">
+                      {isAr ? "التشخيص / السبب" : "Diagnosis / reason"}
+                    </span>
+                    <input
+                      type="text"
+                      value={diagnosis}
+                      onChange={(e) => setDiagnosis(e.target.value)}
+                      placeholder={isAr ? "أدخل التشخيص" : "Enter diagnosis"}
+                      className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-ink-secondary">
+                      {isAr ? "الأدوية" : "Medications"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addMedRow}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      <span>{isAr ? "إضافة دواء" : "Add medication"}</span>
+                    </button>
+                  </div>
+
+                  {items.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 gap-2.5 rounded-xl border border-line bg-surface-raised/40 p-3 sm:grid-cols-12"
+                    >
+                      <input
+                        type="text"
+                        value={item.medicationName}
+                        onChange={(e) => updateMedRow(idx, "medicationName", e.target.value)}
+                        placeholder={isAr ? "اسم الدواء" : "Medication"}
+                        className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-3"
+                      />
+                      <input
+                        type="text"
+                        value={item.dosage}
+                        onChange={(e) => updateMedRow(idx, "dosage", e.target.value)}
+                        placeholder={isAr ? "الجرعة" : "Dosage"}
+                        className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={item.route}
+                        onChange={(e) => updateMedRow(idx, "route", e.target.value)}
+                        placeholder={isAr ? "طريقة الاستخدام" : "Route"}
+                        className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={item.duration}
+                        onChange={(e) => updateMedRow(idx, "duration", e.target.value)}
+                        placeholder={isAr ? "المدة" : "Duration"}
+                        className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={item.instructions}
+                        onChange={(e) => updateMedRow(idx, "instructions", e.target.value)}
+                        placeholder={isAr ? "تعليمات" : "Instructions"}
+                        className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeMedRow(idx)}
+                        disabled={items.length === 1}
+                        className="flex h-9 items-center justify-center rounded-lg border border-line text-ink-muted hover:text-[var(--danger-text)] disabled:opacity-40 sm:col-span-1"
+                        aria-label={isAr ? "حذف الدواء" : "Remove medication"}
+                      >
+                        <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                      </button>
+                    </div>
                   ))}
-                </select>
-              </label>
+                </div>
 
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-ink-secondary">
-                  {isAr ? "التشخيص / السبب" : "Diagnosis / reason"}
-                </span>
-                <input
-                  type="text"
-                  value={diagnosis}
-                  onChange={(e) => setDiagnosis(e.target.value)}
-                  placeholder={isAr ? "أدخل التشخيص" : "Enter diagnosis"}
-                  className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
-                />
-              </label>
-            </div>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-ink-secondary">
+                    {isAr ? "ملاحظات عامة للوصفة" : "General notes"}
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={generalNotes}
+                    onChange={(e) => setGeneralNotes(e.target.value)}
+                    className="rounded-xl border border-line bg-surface-raised/60 p-3 text-sm text-ink focus:border-accent-border focus:outline-none"
+                  />
+                </label>
 
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-ink-secondary">
-                  {isAr ? "الأدوية" : "Medications"}
-                </span>
-                <button
-                  type="button"
-                  onClick={addMedRow}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline"
-                >
-                  <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
-                  <span>{isAr ? "إضافة دواء" : "Add medication"}</span>
-                </button>
-              </div>
-
-              {items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="grid grid-cols-1 gap-2.5 rounded-xl border border-line bg-surface-raised/40 p-3 sm:grid-cols-12"
-                >
-                  <input
-                    type="text"
-                    value={item.medicationName}
-                    onChange={(e) => updateMedRow(idx, "medicationName", e.target.value)}
-                    placeholder={isAr ? "اسم الدواء" : "Medication"}
-                    className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-3"
-                  />
-                  <input
-                    type="text"
-                    value={item.dosage}
-                    onChange={(e) => updateMedRow(idx, "dosage", e.target.value)}
-                    placeholder={isAr ? "الجرعة" : "Dosage"}
-                    className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={item.route}
-                    onChange={(e) => updateMedRow(idx, "route", e.target.value)}
-                    placeholder={isAr ? "طريقة الاستخدام" : "Route"}
-                    className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={item.duration}
-                    onChange={(e) => updateMedRow(idx, "duration", e.target.value)}
-                    placeholder={isAr ? "المدة" : "Duration"}
-                    className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={item.instructions}
-                    onChange={(e) => updateMedRow(idx, "instructions", e.target.value)}
-                    placeholder={isAr ? "تعليمات" : "Instructions"}
-                    className="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink sm:col-span-2"
-                  />
+                <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
                   <button
                     type="button"
-                    onClick={() => removeMedRow(idx)}
-                    disabled={items.length === 1}
-                    className="flex h-9 items-center justify-center rounded-lg border border-line text-ink-muted hover:text-[var(--danger-text)] disabled:opacity-40 sm:col-span-1"
-                    aria-label={isAr ? "حذف الدواء" : "Remove medication"}
+                    disabled={saving}
+                    onClick={() => handleCreate(false)}
+                    className="inline-flex h-9 items-center rounded-xl border border-line bg-surface-raised px-4 text-xs font-medium text-ink hover:border-line-strong disabled:opacity-60"
                   >
-                    <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                    {isAr ? "حفظ كمسودة" : "Save draft"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleCreate(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.6} />
+                    <span>{isAr ? "إنشاء واعتماد" : "Create & approve"}</span>
                   </button>
                 </div>
-              ))}
-            </div>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-ink-secondary">
-                {isAr ? "ملاحظات عامة للوصفة" : "General notes"}
-              </span>
-              <textarea
-                rows={2}
-                value={generalNotes}
-                onChange={(e) => setGeneralNotes(e.target.value)}
-                className="rounded-xl border border-line bg-surface-raised/60 p-3 text-sm text-ink focus:border-accent-border focus:outline-none"
-              />
-            </label>
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
-              <button
-                type="button"
-                onClick={() => handleCreate(false)}
-                className="inline-flex h-9 items-center rounded-xl border border-line bg-surface-raised px-4 text-xs font-medium text-ink hover:border-line-strong"
-              >
-                {isAr ? "حفظ كمسودة" : "Save draft"}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCreate(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-medium text-white hover:bg-accent-hover"
-              >
-                <CheckCircle2 className="h-4 w-4" strokeWidth={1.6} />
-                <span>{isAr ? "إنشاء واعتماد" : "Create & approve"}</span>
-              </button>
-            </div>
+              </>
+            )}
           </section>
         )}
       </div>
@@ -451,34 +482,44 @@ export function PrescriptionsView() {
           <h2 className="px-1 text-sm font-medium text-ink">
             {isAr ? "سجل الوصفات" : "Prescription history"} ({prescriptions.length})
           </h2>
-          {prescriptions.map((rx) => {
-            const active = selected?.id === rx.id;
-            return (
-              <button
-                key={rx.id}
-                type="button"
-                onClick={() => setSelectedId(rx.id)}
-                className={
-                  active
-                    ? "flex flex-col gap-1.5 rounded-xl border border-accent-border bg-accent-soft p-3 text-start"
-                    : "flex flex-col gap-1.5 rounded-xl border border-line bg-surface-raised/40 p-3 text-start hover:border-line-strong"
-                }
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-medium text-ink">
-                    <bdi dir="ltr">{rx.referenceNumber}</bdi>
+          {loading ? (
+            <p className="py-6 text-center text-xs text-ink-muted">
+              {isAr ? "جاري التحميل..." : "Loading..."}
+            </p>
+          ) : prescriptions.length === 0 ? (
+            <p className="py-6 text-center text-xs text-ink-muted">
+              {isAr ? "لا توجد وصفات طبية مسجلة بعد." : "No prescriptions recorded yet."}
+            </p>
+          ) : (
+            prescriptions.map((rx) => {
+              const active = selected?.id === rx.id;
+              return (
+                <button
+                  key={rx.id}
+                  type="button"
+                  onClick={() => setSelectedId(rx.id)}
+                  className={
+                    active
+                      ? "flex flex-col gap-1.5 rounded-xl border border-accent-border bg-accent-soft p-3 text-start"
+                      : "flex flex-col gap-1.5 rounded-xl border border-line bg-surface-raised/40 p-3 text-start hover:border-line-strong"
+                  }
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-medium text-ink">
+                      <bdi dir="ltr">{rx.referenceNumber}</bdi>
+                    </span>
+                    <StatusBadge label={statusLabel(rx.status)} tone={statusTone[rx.status]} />
+                  </div>
+                  <span className="text-xs text-ink-secondary">
+                    {rx.patient.fileCode} · {rx.patient.fullName}
                   </span>
-                  <StatusBadge label={statusLabel(rx.status)} tone={statusTone[rx.status]} />
-                </div>
-                <span className="text-xs text-ink-secondary">
-                  {rx.patientCode} · {isAr ? rx.patientLabelAr : rx.patientLabelEn}
-                </span>
-                <span className="font-mono text-[11px] text-ink-muted">
-                  <bdi dir="ltr">{rx.date}</bdi>
-                </span>
-              </button>
-            );
-          })}
+                  <span className="font-mono text-[11px] text-ink-muted">
+                    <bdi dir="ltr">{rx.createdAt.slice(0, 10)}</bdi>
+                  </span>
+                </button>
+              );
+            })
+          )}
         </section>
 
         {selected && (
@@ -487,10 +528,15 @@ export function PrescriptionsView() {
               <div className="flex flex-col gap-2">
                 <SuriixLogo />
                 <p className="text-xs text-ink-secondary">
-                  {DEMO_CLINIC_PROFILE.name[locale]} ·{" "}
-                  <bdi dir="ltr" className="font-mono">
-                    {DEMO_CLINIC_PROFILE.phone}
-                  </bdi>
+                  {clinicName}
+                  {clinicPhone ? (
+                    <>
+                      {" · "}
+                      <bdi dir="ltr" className="font-mono">
+                        {clinicPhone}
+                      </bdi>
+                    </>
+                  ) : null}
                 </p>
               </div>
               <div className="flex flex-col items-start gap-1.5 sm:items-end">
@@ -502,7 +548,7 @@ export function PrescriptionsView() {
                   tone={statusTone[selected.status]}
                 />
                 <span className="font-mono text-xs text-ink-muted">
-                  <bdi dir="ltr">{selected.date}</bdi>
+                  <bdi dir="ltr">{selected.createdAt.slice(0, 10)}</bdi>
                 </span>
               </div>
             </div>
@@ -510,24 +556,18 @@ export function PrescriptionsView() {
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
               <div className="rounded-xl border border-line bg-surface-raised/40 p-3">
                 <span className="text-ink-muted">{isAr ? "المريض" : "Patient"}</span>
-                <p className="mt-1 font-medium text-ink">
-                  {isAr ? selected.patientLabelAr : selected.patientLabelEn}
-                </p>
+                <p className="mt-1 font-medium text-ink">{selected.patient.fullName}</p>
                 <p className="font-mono text-[11px] text-ink-secondary">
-                  <bdi dir="ltr">{selected.patientCode}</bdi>
+                  <bdi dir="ltr">{selected.patient.fileCode}</bdi>
                 </p>
               </div>
               <div className="rounded-xl border border-line bg-surface-raised/40 p-3">
                 <span className="text-ink-muted">{isAr ? "الطبيب" : "Doctor"}</span>
-                <p className="mt-1 font-medium text-ink">
-                  {isAr ? selected.doctorNameAr : selected.doctorNameEn}
-                </p>
+                <p className="mt-1 font-medium text-ink">{selected.doctor.fullName}</p>
               </div>
               <div className="rounded-xl border border-line bg-surface-raised/40 p-3">
                 <span className="text-ink-muted">{isAr ? "التشخيص" : "Diagnosis"}</span>
-                <p className="mt-1 font-medium text-ink">
-                  {selected.diagnosis || "—"}
-                </p>
+                <p className="mt-1 font-medium text-ink">{selected.diagnosis || "—"}</p>
               </div>
             </div>
 
@@ -609,23 +649,32 @@ export function PrescriptionsView() {
                   locale={locale}
                   title={isAr ? "الوصفة الطبية" : "Medical prescription"}
                   reference={selected.referenceNumber}
-                  patientName={isAr ? selected.patientLabelAr : selected.patientLabelEn}
+                  patientName={selected.patient.fullName}
                   fields={[
                     { label: isAr ? "رقم الوصفة" : "Prescription reference", value: selected.referenceNumber },
-                    { label: isAr ? "رقم ملف المريض" : "Patient file", value: selected.patientCode },
-                    { label: isAr ? "الطبيب" : "Doctor", value: isAr ? selected.doctorNameAr : selected.doctorNameEn },
-                    { label: isAr ? "التاريخ" : "Date", value: selected.date },
-                    { label: isAr ? "التشخيص" : "Diagnosis", value: selected.diagnosis },
-                    { label: isAr ? "الأدوية والجرعات" : "Medications and dosage", value: selected.items.map((item) => [item.medicationName, item.dosage, item.route, item.duration, item.instructions].filter(Boolean).join(" — ")).join("\n") },
-                    { label: isAr ? "ملاحظات الطبيب" : "Doctor notes", value: selected.generalNotes },
+                    { label: isAr ? "رقم ملف المريض" : "Patient file", value: selected.patient.fileCode },
+                    { label: isAr ? "الطبيب" : "Doctor", value: selected.doctor.fullName },
+                    { label: isAr ? "التاريخ" : "Date", value: selected.createdAt.slice(0, 10) },
+                    { label: isAr ? "التشخيص" : "Diagnosis", value: selected.diagnosis || "—" },
+                    {
+                      label: isAr ? "الأدوية والجرعات" : "Medications and dosage",
+                      value: selected.items
+                        .map((item) =>
+                          [item.medicationName, item.dosage, item.route, item.duration, item.instructions]
+                            .filter(Boolean)
+                            .join(" — ")
+                        )
+                        .join("\n"),
+                    },
+                    { label: isAr ? "ملاحظات الطبيب" : "Doctor notes", value: selected.generalNotes || "—" },
                     { label: isAr ? "حالة الوصفة" : "Prescription status", value: statusLabel(selected.status) },
                   ]}
                 />
                 <a
                   href={buildWhatsAppLink({
-                    clinicName: DEMO_CLINIC_PROFILE.name[locale],
+                    clinicName,
                     referenceNumber: selected.referenceNumber,
-                    date: selected.date,
+                    date: selected.createdAt.slice(0, 10),
                     locale,
                   })}
                   target="_blank"
@@ -671,14 +720,15 @@ export function PrescriptionsView() {
                 </span>
                 {selected.revisions.map((rev) => (
                   <div
-                    key={rev.revisionNumber}
+                    key={rev.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-raised/40 px-3 py-2 text-xs"
                   >
                     <span className="text-ink">
                       #{rev.revisionNumber} — {rev.reason}
                     </span>
                     <span className="font-mono text-[11px] text-ink-muted">
-                      {rev.editedBy} · <bdi dir="ltr">{rev.editedAt}</bdi>
+                      {rev.editedBy.fullName} ·{" "}
+                      <bdi dir="ltr">{rev.createdAt.slice(0, 16).replace("T", " ")}</bdi>
                     </span>
                   </div>
                 ))}

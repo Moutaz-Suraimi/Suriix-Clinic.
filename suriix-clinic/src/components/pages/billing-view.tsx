@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Search,
   CheckCircle2,
@@ -8,110 +8,44 @@ import {
   ReceiptText,
   TrendingUp,
 } from "lucide-react";
-import {
-  DEMO_INVOICES,
-  DEMO_KPI_VALUES,
-  type DemoInvoice,
-} from "@/data/demo-data";
 import { PageHeader } from "@/components/ui/page-header";
+import { EmptyNotice } from "@/components/ui/empty-notice";
 import { StatCard } from "@/components/ui/stat-card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
 import { formatCurrency, formatNumber } from "@/lib/utils";
-import { PrintableRecordButton } from "@/components/print/printable-record-button";
 
-const statusTone: Record<DemoInvoice["status"], BadgeTone> = {
-  paid: "positive",
-  pending: "warning",
-  overdue: "danger",
-};
+interface InvoiceRow {
+  id: string;
+  accountCode: string;
+  date: string;
+  amount: number;
+  status: "paid" | "pending" | "overdue";
+}
 
 export function BillingView() {
   const { locale, dict, globalSearch } = useApp();
+  const isAr = locale === "ar";
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | DemoInvoice["status"]>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | InvoiceRow["status"]>("all");
 
-  const query = (search || globalSearch).trim().toLowerCase();
+  // No real Invoice / Payment tables exist in Prisma schema yet; display honest empty state.
+  const rows: InvoiceRow[] = [];
+  void search;
+  void globalSearch;
+  void statusFilter;
 
-  const filtered = useMemo(() => {
-    return DEMO_INVOICES.filter((row) => {
-      if (statusFilter !== "all" && row.status !== statusFilter) return false;
-      if (!query) return true;
-      return (
-        row.id.toLowerCase().includes(query) ||
-        row.accountCode.toLowerCase().includes(query)
-      );
-    });
-  }, [query, statusFilter]);
-
-  const columns: Array<DataTableColumn<DemoInvoice>> = [
-    {
-      key: "id",
-      header: dict.billing.columns.id,
-      render: (row) => (
-        <span className="font-mono text-xs text-ink-secondary">
-          <bdi dir="ltr">{row.id}</bdi>
-        </span>
-      ),
-    },
-    {
-      key: "account",
-      header: dict.billing.columns.account,
-      render: (row) => (
-        <span className="font-mono text-xs text-ink">
-          <bdi dir="ltr">{row.accountCode}</bdi>
-        </span>
-      ),
-    },
-    {
-      key: "date",
-      header: dict.billing.columns.date,
-      align: "end",
-      render: (row) => (
-        <span className="font-mono text-xs text-ink-secondary">
-          <bdi dir="ltr">{row.date}</bdi>
-        </span>
-      ),
-    },
+  const columns: Array<DataTableColumn<InvoiceRow>> = [
+    { key: "id", header: dict.billing.columns.id, render: (row) => row.id },
+    { key: "account", header: dict.billing.columns.account, render: (row) => row.accountCode },
+    { key: "date", header: dict.billing.columns.date, align: "end", render: (row) => row.date },
     {
       key: "amount",
       header: dict.billing.columns.amount,
       align: "end",
-      render: (row) => (
-        <span className="font-mono text-xs font-medium text-ink">
-          <bdi dir="ltr">{formatCurrency(row.amount, locale)}</bdi>
-        </span>
-      ),
+      render: (row) => formatCurrency(row.amount, locale),
     },
-    {
-      key: "print",
-      header: locale === "ar" ? "طباعة" : "Print",
-      align: "end",
-      render: (row) => (
-        <PrintableRecordButton
-          compact
-          locale={locale}
-          title={locale === "ar" ? "كشف فاتورة تجريبية" : "Demo invoice statement"}
-          reference={row.id}
-          fields={[
-            { label: locale === "ar" ? "رقم الفاتورة" : "Invoice number", value: row.id },
-            { label: locale === "ar" ? "رقم الحساب" : "Account", value: row.accountCode },
-            { label: locale === "ar" ? "التاريخ" : "Date", value: row.date },
-            { label: locale === "ar" ? "المبلغ" : "Amount", value: formatCurrency(row.amount, locale) },
-            { label: locale === "ar" ? "حالة السداد" : "Payment status", value: dict.statuses[row.status] },
-          ]}
-        />
-      ),
-    },
-    {
-      key: "status",
-      header: dict.billing.columns.status,
-      align: "end",
-      render: (row) => (
-        <StatusBadge label={dict.statuses[row.status]} tone={statusTone[row.status]} />
-      ),
-    },
+    { key: "status", header: dict.billing.columns.status, align: "end", render: (row) => row.status },
   ];
 
   return (
@@ -119,35 +53,37 @@ export function BillingView() {
       <PageHeader
         title={dict.billing.title}
         subtitle={dict.billing.subtitle}
-        badge={dict.brand.demoTag}
+      />
+
+      <EmptyNotice
+        title={isAr ? "وحدة الفواتير والمدفوعات غير مفعّلة بعد" : "Billing module not yet activated"}
+        description={
+          isAr
+            ? "تم حذف جميع الأرقام والفواتير التجريبية (Demo). لا توجد جداول فواتير ومدفوعات (Invoice / Payment) في قاعدة البيانات الحالية بعد، وسيتم عرض البيانات الفعلية هنا بمجرد إضافتها."
+            : "All demo billing figures and invoices have been removed. Real Invoice/Payment tables are not yet present in the database schema; live data will appear here once added."
+        }
       />
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label={dict.billing.stats.collected}
-          value={formatCurrency(DEMO_KPI_VALUES.billingCollected, locale)}
-          delta={dict.common.currencyNote}
-          demoTag="Demo"
+          value={formatCurrency(0, locale)}
           icon={CheckCircle2}
           accent
         />
         <StatCard
           label={dict.billing.stats.pending}
-          value={formatCurrency(DEMO_KPI_VALUES.billingPending, locale)}
-          delta={dict.common.currencyNote}
-          demoTag="Demo"
+          value={formatCurrency(0, locale)}
           icon={Clock3}
         />
         <StatCard
           label={dict.billing.stats.invoices}
-          value={formatNumber(DEMO_KPI_VALUES.billingInvoices, locale)}
-          demoTag="Demo"
+          value={formatNumber(0, locale)}
           icon={ReceiptText}
         />
         <StatCard
           label={dict.billing.stats.average}
-          value={formatCurrency(DEMO_KPI_VALUES.billingAverage, locale)}
-          demoTag="Demo"
+          value={formatCurrency(0, locale)}
           icon={TrendingUp}
         />
       </section>
@@ -171,7 +107,7 @@ export function BillingView() {
           <select
             value={statusFilter}
             onChange={(event) =>
-              setStatusFilter(event.target.value as "all" | DemoInvoice["status"])
+              setStatusFilter(event.target.value as "all" | InvoiceRow["status"])
             }
             className="h-9 rounded-xl border border-line bg-surface-raised/70 px-3 text-xs font-medium text-ink focus:border-accent-border focus:outline-none"
             aria-label={dict.billing.allStatuses}
@@ -183,16 +119,20 @@ export function BillingView() {
           </select>
 
           <span className="shrink-0 text-xs text-ink-muted tabular-nums">
-            {filtered.length} {dict.common.records}
+            0 {dict.common.records}
           </span>
         </div>
       </div>
 
       <DataTable
         columns={columns}
-        rows={filtered}
+        rows={rows}
         rowKey={(row) => row.id}
-        emptyMessage={dict.common.noResults}
+        emptyMessage={
+          isAr
+            ? "لا توجد فواتير فعلية مسجلة."
+            : "No real invoices recorded."
+        }
       />
     </div>
   );

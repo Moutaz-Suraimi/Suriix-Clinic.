@@ -39,7 +39,7 @@ export function AppShell({ children }: AppShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-canvas text-ink">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-canvas text-ink">
       <IdleSessionGuard loginPath="/login" />
       <Sidebar
         collapsed={sidebarCollapsed}
@@ -50,7 +50,7 @@ export function AppShell({ children }: AppShellProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
-        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>

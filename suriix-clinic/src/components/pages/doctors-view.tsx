@@ -1,88 +1,117 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, Plus } from "lucide-react";
-import { DEMO_DOCTORS, type DemoDoctor } from "@/data/demo-data";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Search, ShieldCheck, AlertCircle } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useApp } from "@/providers/app-providers";
 
-const statusTone: Record<DemoDoctor["status"], BadgeTone> = {
-  available: "positive",
-  inSession: "info",
-  onLeave: "neutral",
+interface TeamMember {
+  id: string;
+  fullName: string;
+  role: string;
+  permissions: string[];
+  isActive: boolean;
+  lastLoginAt: string | null;
+}
+
+const ROLE_LABELS: Record<string, { ar: string; en: string }> = {
+  CLINIC_OWNER: { ar: "مالك العيادة", en: "Clinic Owner" },
+  DOCTOR: { ar: "طبيب", en: "Doctor" },
+  RECEPTIONIST: { ar: "موظف استقبال", en: "Receptionist" },
+  STAFF: { ar: "موظف", en: "Staff" },
 };
 
 export function DoctorsView() {
   const { locale, dict, globalSearch } = useApp();
+  const isAr = locale === "ar";
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [specialtyFilter, setSpecialtyFilter] = useState("all");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState("all");
 
-  const specialties = useMemo(() => {
-    return Array.from(new Set(DEMO_DOCTORS.map((d) => d.specialty[locale])));
-  }, [locale]);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/clinic/team")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(isAr ? "تعذّر تحميل بيانات الفريق." : "Failed to load team members.");
+        return (await res.json()) as { members: TeamMember[] };
+      })
+      .then((data) => {
+        if (active) setMembers(data.members ?? []);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Error");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAr]);
 
   const query = (search || globalSearch).trim().toLowerCase();
 
   const filtered = useMemo(() => {
-    return DEMO_DOCTORS.filter((row) => {
-      if (specialtyFilter !== "all" && row.specialty[locale] !== specialtyFilter) {
-        return false;
-      }
+    return members.filter((row) => {
+      if (roleFilter !== "all" && row.role !== roleFilter) return false;
       if (!query) return true;
       return (
-        row.id.toLowerCase().includes(query) ||
-        row.name[locale].toLowerCase().includes(query) ||
-        row.specialty[locale].toLowerCase().includes(query)
+        row.fullName.toLowerCase().includes(query) ||
+        row.role.toLowerCase().includes(query)
       );
     });
-  }, [query, specialtyFilter, locale]);
+  }, [members, query, roleFilter]);
 
-  const columns: Array<DataTableColumn<DemoDoctor>> = [
+  const columns: Array<DataTableColumn<TeamMember>> = [
     {
-      key: "id",
-      header: dict.doctors.columns.id,
-      render: (row) => (
-        <span className="font-mono text-xs text-ink-secondary">
-          <bdi dir="ltr">{row.id}</bdi>
-        </span>
-      ),
-    },
-    {
-      key: "name",
+      key: "fullName",
       header: dict.doctors.columns.name,
-      render: (row) => <span className="font-medium text-ink">{row.name[locale]}</span>,
+      render: (row) => <span className="font-medium text-ink">{row.fullName}</span>,
     },
     {
-      key: "specialty",
-      header: dict.doctors.columns.specialty,
-      render: (row) => <span className="text-ink-secondary">{row.specialty[locale]}</span>,
-    },
-    {
-      key: "schedule",
-      header: dict.doctors.columns.schedule,
+      key: "role",
+      header: isAr ? "الدور الوظيفي" : "Role",
       render: (row) => (
-        <span className="font-mono text-xs text-ink-secondary">
-          <bdi dir="ltr">{row.schedule[locale]}</bdi>
+        <span className="text-ink-secondary">
+          {ROLE_LABELS[row.role]?.[locale] ?? row.role}
         </span>
       ),
     },
     {
-      key: "access",
+      key: "permissions",
       header: dict.doctors.columns.access,
       render: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
-          {row.permissions.map((perm) => (
-            <span
-              key={perm}
-              className="rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[11px] text-ink-secondary"
-            >
-              {dict.permissions[perm]}
-            </span>
-          ))}
+          {row.permissions.length === 0 ? (
+            <span className="text-xs text-ink-muted">—</span>
+          ) : (
+            row.permissions.slice(0, 4).map((perm) => (
+              <span
+                key={perm}
+                className="rounded-md border border-line bg-surface-raised px-2 py-0.5 font-mono text-[11px] text-ink-secondary"
+              >
+                {perm}
+              </span>
+            ))
+          )}
+          {row.permissions.length > 4 && (
+            <span className="text-[11px] text-ink-muted">+{row.permissions.length - 4}</span>
+          )}
         </div>
+      ),
+    },
+    {
+      key: "lastLoginAt",
+      header: isAr ? "آخر دخول" : "Last login",
+      render: (row) => (
+        <span className="font-mono text-xs text-ink-secondary">
+          <bdi dir="ltr">{row.lastLoginAt ? row.lastLoginAt.slice(0, 16).replace("T", " ") : "—"}</bdi>
+        </span>
       ),
     },
     {
@@ -90,7 +119,10 @@ export function DoctorsView() {
       header: dict.doctors.columns.status,
       align: "end",
       render: (row) => (
-        <StatusBadge label={dict.statuses[row.status]} tone={statusTone[row.status]} />
+        <StatusBadge
+          label={row.isActive ? dict.statuses.active : dict.statuses.inactive}
+          tone={row.isActive ? "positive" : "neutral"}
+        />
       ),
     },
   ];
@@ -100,32 +132,24 @@ export function DoctorsView() {
       <PageHeader
         title={dict.doctors.title}
         subtitle={dict.doctors.subtitle}
-        badge={dict.brand.demoTag}
         actions={
-          <button
-            type="button"
-            onClick={() => setNotice(dict.common.demoOnlyAction)}
+          <Link
+            href="/staff"
             className="inline-flex h-9 items-center gap-2 rounded-xl border border-accent-border bg-accent-soft px-3.5 text-xs font-medium text-accent-ink transition-colors hover:bg-accent hover:text-white"
           >
-            <Plus className="h-4 w-4" strokeWidth={1.6} />
-            <span>{dict.doctors.addPlaceholder}</span>
-          </button>
+            <ShieldCheck className="h-4 w-4" strokeWidth={1.6} />
+            <span>{isAr ? "إدارة الموظفين والصلاحيات" : "Manage staff & roles"}</span>
+          </Link>
         }
       />
 
-      {notice && (
+      {error && (
         <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs text-ink-secondary"
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-[var(--danger-text)]/30 bg-[var(--danger-bg)] px-4 py-2.5 text-xs text-[var(--danger-text)]"
         >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="font-medium text-accent-ink hover:underline"
-          >
-            {dict.topbar.markAllRead}
-          </button>
+          <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.6} />
+          <span>{error}</span>
         </div>
       )}
 
@@ -146,17 +170,16 @@ export function DoctorsView() {
 
         <div className="flex items-center gap-3">
           <select
-            value={specialtyFilter}
-            onChange={(event) => setSpecialtyFilter(event.target.value)}
+            value={roleFilter}
+            onChange={(event) => setRoleFilter(event.target.value)}
             className="h-9 rounded-xl border border-line bg-surface-raised/70 px-3 text-xs font-medium text-ink focus:border-accent-border focus:outline-none"
-            aria-label={dict.doctors.allSpecialties}
+            aria-label={isAr ? "تصفية حسب الدور" : "Filter by role"}
           >
-            <option value="all">{dict.doctors.allSpecialties}</option>
-            {specialties.map((spec) => (
-              <option key={spec} value={spec}>
-                {spec}
-              </option>
-            ))}
+            <option value="all">{isAr ? "جميع الأدوار" : "All roles"}</option>
+            <option value="CLINIC_OWNER">{ROLE_LABELS.CLINIC_OWNER[locale]}</option>
+            <option value="DOCTOR">{ROLE_LABELS.DOCTOR[locale]}</option>
+            <option value="RECEPTIONIST">{ROLE_LABELS.RECEPTIONIST[locale]}</option>
+            <option value="STAFF">{ROLE_LABELS.STAFF[locale]}</option>
           </select>
 
           <span className="shrink-0 text-xs text-ink-muted tabular-nums">
@@ -169,7 +192,15 @@ export function DoctorsView() {
         columns={columns}
         rows={filtered}
         rowKey={(row) => row.id}
-        emptyMessage={dict.common.noResults}
+        emptyMessage={
+          loading
+            ? isAr
+              ? "جاري التحميل..."
+              : "Loading..."
+            : isAr
+              ? "لا يوجد أعضاء فريق مسجلون."
+              : "No team members found."
+        }
       />
     </div>
   );

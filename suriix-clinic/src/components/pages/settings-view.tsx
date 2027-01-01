@@ -1,39 +1,133 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Check, ShieldCheck, KeyRound, AlertCircle } from "lucide-react";
-import { DEMO_CLINIC_PROFILE, type AccessPermission } from "@/data/demo-data";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { PageHeader } from "@/components/ui/page-header";
-import { EmptyNotice } from "@/components/ui/empty-notice";
 import { useApp } from "@/providers/app-providers";
 
-const ALL_PERMISSIONS: AccessPermission[] = [
+interface ClinicSettingsRecord {
+  id: string;
+  slug: string;
+  nameAr: string;
+  nameEn: string | null;
+  specialtyAr: string;
+  specialtyEn: string | null;
+  addressAr: string | null;
+  addressEn: string | null;
+  phone: string | null;
+  email: string | null;
+  workingDaysAr: string | null;
+  workingDaysEn: string | null;
+  workingHours: string | null;
+}
+
+const PERMISSION_KEYS = [
   "appointments",
   "patients",
   "billing",
   "reports",
   "settings",
-];
+] as const;
 
 export function SettingsView() {
   const { locale, dict } = useApp();
-
-  const [name, setName] = useState(DEMO_CLINIC_PROFILE.name[locale]);
-  const [specialty, setSpecialty] = useState(DEMO_CLINIC_PROFILE.specialty[locale]);
-  const [address, setAddress] = useState(DEMO_CLINIC_PROFILE.address[locale]);
-  const [phone, setPhone] = useState(DEMO_CLINIC_PROFILE.phone);
-  const [email, setEmail] = useState(DEMO_CLINIC_PROFILE.email);
-  const [workingDays, setWorkingDays] = useState(DEMO_CLINIC_PROFILE.workingDays[locale]);
-  const [workingHours, setWorkingHours] = useState(DEMO_CLINIC_PROFILE.workingHours);
-  const [savedNotice, setSavedNotice] = useState(false);
-
   const isAr = locale === "ar";
+
+  const [clinicId, setClinicId] = useState<string>("");
+  const [nameAr, setNameAr] = useState("");
+  const [nameEn, setNameEn] = useState("");
+  const [specialtyAr, setSpecialtyAr] = useState("");
+  const [addressAr, setAddressAr] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [workingDaysAr, setWorkingDaysAr] = useState("");
+  const [workingHours, setWorkingHours] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwLoading, setPwLoading] = useState(false);
   const [pwStatus, setPwStatus] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/clinic/settings")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(isAr ? "تعذّر تحميل بيانات العيادة." : "Unable to load clinic settings.");
+        return (await res.json()) as { clinic: ClinicSettingsRecord };
+      })
+      .then(({ clinic }) => {
+        if (!active || !clinic) return;
+        setClinicId(clinic.id);
+        setNameAr(clinic.nameAr || "");
+        setNameEn(clinic.nameEn || "");
+        setSpecialtyAr(clinic.specialtyAr || "");
+        setAddressAr(clinic.addressAr || "");
+        setPhone(clinic.phone || "");
+        setEmail(clinic.email || "");
+        setWorkingDaysAr(clinic.workingDaysAr || "");
+        setWorkingHours(clinic.workingHours || "");
+      })
+      .catch((err) => {
+        if (active) setSaveStatus({ type: "err", text: err instanceof Error ? err.message : "Error" });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAr]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaveStatus(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/clinic/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nameAr,
+          nameEn: nameEn || null,
+          specialtyAr,
+          addressAr: addressAr || null,
+          phone: phone || null,
+          email: email || null,
+          workingDaysAr: workingDaysAr || null,
+          workingHours: workingHours || null,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setSaveStatus({
+          type: "err",
+          text:
+            data.error === "FORBIDDEN"
+              ? isAr
+                ? "تعديل إعدادات العيادة متاح لمالك العيادة فقط."
+                : "Only the clinic owner can update clinic settings."
+              : data.message || (isAr ? "تعذّر حفظ الإعدادات." : "Failed to save settings."),
+        });
+        return;
+      }
+      setSaveStatus({
+        type: "ok",
+        text: isAr ? "تم حفظ إعدادات العيادة في قاعدة البيانات." : "Clinic settings saved.",
+      });
+    } catch {
+      setSaveStatus({
+        type: "err",
+        text: isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,36 +188,33 @@ export function SettingsView() {
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSavedNotice(true);
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title={dict.settings.title}
         subtitle={dict.settings.subtitle}
-        badge={dict.brand.demoTag}
       />
 
-      <EmptyNotice
-        title={dict.brand.phaseTag}
-        description={dict.settings.phaseNotice}
-      />
-
-      {savedNotice && (
+      {saveStatus && (
         <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-accent-border bg-accent-soft/60 px-4 py-2.5 text-xs text-ink"
+          role={saveStatus.type === "err" ? "alert" : "status"}
+          className={
+            saveStatus.type === "err"
+              ? "flex items-center gap-2 rounded-xl border border-[var(--danger-text)]/30 bg-[var(--danger-bg)] px-4 py-2.5 text-xs text-[var(--danger-text)]"
+              : "flex items-center justify-between gap-3 rounded-xl border border-accent-border bg-accent-soft/60 px-4 py-2.5 text-xs text-ink"
+          }
         >
           <span className="flex items-center gap-2">
-            <Check className="h-4 w-4 text-accent-ink" strokeWidth={1.6} />
-            <span>{dict.settings.savedNotice}</span>
+            {saveStatus.type === "err" ? (
+              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.6} />
+            ) : (
+              <Check className="h-4 w-4 shrink-0 text-accent-ink" strokeWidth={1.6} />
+            )}
+            <span>{saveStatus.text}</span>
           </span>
           <button
             type="button"
-            onClick={() => setSavedNotice(false)}
+            onClick={() => setSaveStatus(null)}
             className="font-medium text-accent-ink hover:underline"
           >
             {dict.topbar.markAllRead}
@@ -141,7 +232,11 @@ export function SettingsView() {
               {dict.settings.profileCardTitle}
             </h2>
             <p className="text-xs text-ink-muted">
-              {dict.settings.profileCardSubtitle}
+              {loading
+                ? isAr
+                  ? "جاري تحميل بيانات العيادة..."
+                  : "Loading clinic profile..."
+                : dict.settings.profileCardSubtitle}
             </p>
           </div>
 
@@ -160,26 +255,35 @@ export function SettingsView() {
               </span>
               <input
                 type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setSavedNotice(false);
-                }}
+                required
+                value={nameAr}
+                onChange={(e) => setNameAr(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
 
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-ink-secondary">
+                {isAr ? "الاسم بالإنجليزية (اختياري)" : "Clinic name (English)"}
+              </span>
+              <input
+                type="text"
+                dir="ltr"
+                value={nameEn}
+                onChange={(e) => setNameEn(e.target.value)}
+                className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-end text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 sm:col-span-2">
+              <span className="text-xs font-medium text-ink-secondary">
                 {dict.settings.fields.specialty}
               </span>
               <input
                 type="text"
-                value={specialty}
-                onChange={(e) => {
-                  setSpecialty(e.target.value);
-                  setSavedNotice(false);
-                }}
+                required
+                value={specialtyAr}
+                onChange={(e) => setSpecialtyAr(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -190,11 +294,8 @@ export function SettingsView() {
               </span>
               <input
                 type="text"
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setSavedNotice(false);
-                }}
+                value={addressAr}
+                onChange={(e) => setAddressAr(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -207,10 +308,7 @@ export function SettingsView() {
                 type="tel"
                 dir="ltr"
                 value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  setSavedNotice(false);
-                }}
+                onChange={(e) => setPhone(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-end font-mono text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -223,10 +321,7 @@ export function SettingsView() {
                 type="email"
                 dir="ltr"
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setSavedNotice(false);
-                }}
+                onChange={(e) => setEmail(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-end font-mono text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -237,11 +332,8 @@ export function SettingsView() {
               </span>
               <input
                 type="text"
-                value={workingDays}
-                onChange={(e) => {
-                  setWorkingDays(e.target.value);
-                  setSavedNotice(false);
-                }}
+                value={workingDaysAr}
+                onChange={(e) => setWorkingDaysAr(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -254,10 +346,7 @@ export function SettingsView() {
                 type="text"
                 dir="ltr"
                 value={workingHours}
-                onChange={(e) => {
-                  setWorkingHours(e.target.value);
-                  setSavedNotice(false);
-                }}
+                onChange={(e) => setWorkingHours(e.target.value)}
                 className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-end font-mono text-sm text-ink focus:border-accent-border focus:bg-surface focus:outline-none"
               />
             </label>
@@ -266,9 +355,14 @@ export function SettingsView() {
           <div className="flex items-center justify-end border-t border-line pt-4">
             <button
               type="submit"
-              className="inline-flex h-10 items-center justify-center rounded-xl bg-accent px-5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              disabled={saving || loading}
+              className="inline-flex h-10 items-center justify-center rounded-xl bg-accent px-5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
             >
-              {dict.settings.saveButton}
+              {saving
+                ? isAr
+                  ? "جاري الحفظ..."
+                  : "Saving..."
+                : dict.settings.saveButton}
             </button>
           </div>
         </form>
@@ -287,7 +381,7 @@ export function SettingsView() {
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {ALL_PERMISSIONS.map((perm) => (
+            {PERMISSION_KEYS.map((perm) => (
               <div
                 key={perm}
                 className="flex items-center justify-between rounded-xl border border-line bg-surface-raised/50 px-3.5 py-2.5 text-sm text-ink"
@@ -298,9 +392,11 @@ export function SettingsView() {
             ))}
           </div>
 
-          <p className="mt-auto border-t border-line pt-3 font-mono text-[11px] text-ink-muted">
-            <bdi dir="ltr">{DEMO_CLINIC_PROFILE.clinicId}</bdi>
-          </p>
+          {clinicId && (
+            <p className="mt-auto border-t border-line pt-3 font-mono text-[11px] text-ink-muted">
+              <bdi dir="ltr">{clinicId}</bdi>
+            </p>
+          )}
         </section>
       </div>
 

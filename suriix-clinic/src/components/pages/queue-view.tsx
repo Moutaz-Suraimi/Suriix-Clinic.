@@ -5,24 +5,16 @@ import QRCode from "qrcode";
 import {
   Plus,
   BellRing,
-  Clock,
   CheckCircle2,
   XCircle,
   Copy,
   Download,
   Printer,
   Share2,
-  QrCode,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import {
-  ACTIVE_DEMO_CLINIC_ID,
-  DEMO_DOCTORS,
-  DEMO_PATIENTS,
-} from "@/data/demo-data";
 import { PageHeader } from "@/components/ui/page-header";
-import { EmptyNotice } from "@/components/ui/empty-notice";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { SuriixLogo } from "@/components/brand/suriix-logo";
 import { useApp } from "@/providers/app-providers";
@@ -35,75 +27,37 @@ type QueueStatus =
   | "COMPLETED"
   | "CANCELLED";
 
-interface DemoQueueEntry {
+interface RealQueueEntry {
   id: string;
-  clinicId: string;
-  ticketCode: string;
   ticketNumber: number;
-  patientCode: string;
-  patientLabelAr: string;
-  patientLabelEn: string;
-  doctorId: string;
-  doctorNameAr: string;
-  doctorNameEn: string;
-  registeredAt: string;
-  calledAt: string | null;
+  ticketCode: string;
+  queueDate: string;
   status: QueueStatus;
-  trackingToken: string;
+  aheadCount: number;
+  calledAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  patient: { id: string; fileCode: string; fullName: string };
+  doctor: { id: string; fullName: string };
 }
 
-const CLINIC_DOCTORS = DEMO_DOCTORS.filter((d) => d.id !== "DEMO-DR-04");
+interface OptionPatient {
+  id: string;
+  fileCode: string;
+  fullName: string;
+}
 
-const INITIAL_QUEUE: DemoQueueEntry[] = [
-  {
-    id: "q-1",
-    clinicId: ACTIVE_DEMO_CLINIC_ID,
-    ticketCode: "Q-001",
-    ticketNumber: 1,
-    patientCode: "DEMO-PT-001",
-    patientLabelAr: "ملف تجريبي #001",
-    patientLabelEn: "Demo Profile #001",
-    doctorId: CLINIC_DOCTORS[0].id,
-    doctorNameAr: CLINIC_DOCTORS[0].name.ar,
-    doctorNameEn: CLINIC_DOCTORS[0].name.en,
-    registeredAt: "09:15",
-    calledAt: "09:30",
-    status: "IN_CONSULTATION",
-    trackingToken: "demo-token-q001-preview",
-  },
-  {
-    id: "q-2",
-    clinicId: ACTIVE_DEMO_CLINIC_ID,
-    ticketCode: "Q-002",
-    ticketNumber: 2,
-    patientCode: "DEMO-PT-002",
-    patientLabelAr: "ملف تجريبي #002",
-    patientLabelEn: "Demo Profile #002",
-    doctorId: CLINIC_DOCTORS[0].id,
-    doctorNameAr: CLINIC_DOCTORS[0].name.ar,
-    doctorNameEn: CLINIC_DOCTORS[0].name.en,
-    registeredAt: "09:28",
-    calledAt: null,
-    status: "ALMOST_READY",
-    trackingToken: "demo-token-q002-preview",
-  },
-  {
-    id: "q-3",
-    clinicId: ACTIVE_DEMO_CLINIC_ID,
-    ticketCode: "Q-003",
-    ticketNumber: 3,
-    patientCode: "DEMO-PT-003",
-    patientLabelAr: "ملف تجريبي #003",
-    patientLabelEn: "Demo Profile #003",
-    doctorId: CLINIC_DOCTORS[1].id,
-    doctorNameAr: CLINIC_DOCTORS[1].name.ar,
-    doctorNameEn: CLINIC_DOCTORS[1].name.en,
-    registeredAt: "09:40",
-    calledAt: null,
-    status: "WAITING",
-    trackingToken: "demo-token-q003-preview",
-  },
-];
+interface OptionDoctor {
+  id: string;
+  fullName: string;
+  role: string;
+  isActive: boolean;
+}
+
+interface CreatedTicket {
+  ticketCode: string;
+  trackingUrl: string;
+}
 
 const statusTone: Record<QueueStatus, BadgeTone> = {
   WAITING: "neutral",
@@ -114,15 +68,11 @@ const statusTone: Record<QueueStatus, BadgeTone> = {
   CANCELLED: "danger",
 };
 
-function makeRandomDemoToken(): string {
-  const bytes = new Uint8Array(18);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 function playCallChime() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -145,28 +95,66 @@ export function QueueView() {
   const { locale, dict } = useApp();
   const isAr = locale === "ar";
 
-  const [entries, setEntries] = useState<DemoQueueEntry[]>(INITIAL_QUEUE);
+  const [entries, setEntries] = useState<RealQueueEntry[]>([]);
+  const [patients, setPatients] = useState<OptionPatient[]>([]);
+  const [doctors, setDoctors] = useState<OptionDoctor[]>([]);
+  const [loading, setLoading] = useState(true);
   const [doctorFilter, setDoctorFilter] = useState<string>("all");
-  const [selectedPatient, setSelectedPatient] = useState<string>(DEMO_PATIENTS[0].id);
-  const [selectedDoctor, setSelectedDoctor] = useState<string>(CLINIC_DOCTORS[0].id);
+  const [selectedPatient, setSelectedPatient] = useState<string>("");
+  const [selectedDoctor, setSelectedDoctor] = useState<string>("");
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [ticketEntry, setTicketEntry] = useState<DemoQueueEntry | null>(null);
+  const [createdTicket, setCreatedTicket] = useState<CreatedTicket | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  async function refreshQueue() {
+    const res = await fetch("/api/queue");
+    if (res.ok) {
+      const data = (await res.json()) as { entries: RealQueueEntry[] };
+      setEntries(data.entries ?? []);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch("/api/queue").then((r) => (r.ok ? r.json() : { entries: [] })),
+      fetch("/api/patients").then((r) => (r.ok ? r.json() : { patients: [] })),
+      fetch("/api/clinic/team").then((r) => (r.ok ? r.json() : { members: [] })),
+    ])
+      .then(([qData, pData, tData]) => {
+        if (!active) return;
+        setEntries((qData?.entries ?? []) as RealQueueEntry[]);
+        const pts = (pData?.patients ?? []) as OptionPatient[];
+        setPatients(pts);
+        if (pts[0]) setSelectedPatient(pts[0].id);
+        const docs = ((tData?.members ?? []) as OptionDoctor[]).filter(
+          (m) => m.isActive && (m.role === "DOCTOR" || m.role === "CLINIC_OWNER")
+        );
+        setDoctors(docs);
+        if (docs[0]) setSelectedDoctor(docs[0].id);
+      })
+      .catch(() => {
+        if (active) setFeedback(isAr ? "تعذّر تحميل بيانات الطابور." : "Failed to load queue.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAr]);
 
   useEffect(() => {
     let cancelled = false;
     async function generateQr() {
-      if (!ticketEntry) {
+      if (!createdTicket) {
         setQrDataUrl("");
         return;
       }
-      const url = `${origin}/queue/${ticketEntry.trackingToken}`;
       try {
-        const dataUrl = await QRCode.toDataURL(url, {
+        const dataUrl = await QRCode.toDataURL(createdTicket.trackingUrl, {
           width: 240,
           margin: 2,
           color: { dark: "#111116", light: "#ffffff" },
@@ -180,7 +168,7 @@ export function QueueView() {
     return () => {
       cancelled = true;
     };
-  }, [ticketEntry, origin]);
+  }, [createdTicket]);
 
   function statusLabel(status: QueueStatus): string {
     const map: Record<QueueStatus, { ar: string; en: string }> = {
@@ -194,115 +182,97 @@ export function QueueView() {
     return map[status][locale];
   }
 
-  const enriched = useMemo(() => {
-    const countByDoctor = new Map<string, number>();
-    return entries.map((entry) => {
-      const waiting = entry.status === "WAITING" || entry.status === "ALMOST_READY";
-      const ahead = countByDoctor.get(entry.doctorId) ?? 0;
-      if (waiting) countByDoctor.set(entry.doctorId, ahead + 1);
-      return { ...entry, aheadCount: waiting ? ahead : 0 };
-    });
-  }, [entries]);
-
   const activeEntries = useMemo(
     () =>
-      enriched.filter((entry) => {
-        if (doctorFilter !== "all" && entry.doctorId !== doctorFilter) return false;
+      entries.filter((entry) => {
+        if (doctorFilter !== "all" && entry.doctor.id !== doctorFilter) return false;
         return entry.status !== "COMPLETED" && entry.status !== "CANCELLED";
       }),
-    [enriched, doctorFilter]
+    [entries, doctorFilter]
   );
 
   const historyEntries = useMemo(
     () =>
-      enriched.filter((entry) => {
-        if (doctorFilter !== "all" && entry.doctorId !== doctorFilter) return false;
+      entries.filter((entry) => {
+        if (doctorFilter !== "all" && entry.doctor.id !== doctorFilter) return false;
         return entry.status === "COMPLETED" || entry.status === "CANCELLED";
       }),
-    [enriched, doctorFilter]
+    [entries, doctorFilter]
   );
 
-  function handleAddToQueue() {
-    const patient = DEMO_PATIENTS.find((p) => p.id === selectedPatient) ?? DEMO_PATIENTS[0];
-    const doctor = CLINIC_DOCTORS.find((d) => d.id === selectedDoctor) ?? CLINIC_DOCTORS[0];
-    const maxNum = entries
-      .filter((e) => e.doctorId === doctor.id)
-      .reduce((acc, item) => Math.max(acc, item.ticketNumber), 0);
-    const nextNum = maxNum + 1;
-    const nowTime = new Date().toTimeString().slice(0, 5);
-
-    const created: DemoQueueEntry = {
-      id: `q-${Date.now()}`,
-      clinicId: ACTIVE_DEMO_CLINIC_ID,
-      ticketNumber: nextNum,
-      ticketCode: `Q-${String(nextNum).padStart(3, "0")}`,
-      patientCode: patient.id,
-      patientLabelAr: patient.label.ar,
-      patientLabelEn: patient.label.en,
-      doctorId: doctor.id,
-      doctorNameAr: doctor.name.ar,
-      doctorNameEn: doctor.name.en,
-      registeredAt: nowTime,
-      calledAt: null,
-      status: "WAITING",
-      trackingToken: makeRandomDemoToken(),
-    };
-
-    setEntries((prev) => [...prev, created]);
-    setTicketEntry(created);
-    setFeedback(
-      isAr
-        ? `تم إنشاء تذكرة الانتظار ${created.ticketCode} ورابط متابعة آمن.`
-        : `Created waiting ticket ${created.ticketCode} with a secure tracking link.`
-    );
-  }
-
-  function updateStatus(id: string, nextStatus: QueueStatus) {
-    const nowTime = new Date().toTimeString().slice(0, 5);
-    setEntries((prev) =>
-      prev.map((entry) => {
-        if (entry.id !== id) return entry;
-        return {
-          ...entry,
-          status: nextStatus,
-          calledAt: nextStatus === "CALLED" ? nowTime : entry.calledAt,
-        };
-      })
-    );
-
-    if (nextStatus === "CALLED") {
-      if (soundEnabled) playCallChime();
+  async function handleAddToQueue() {
+    if (!selectedPatient || !selectedDoctor) {
       setFeedback(
         isAr
-          ? "حان دور المريض الآن — تم تحديث الحالة وتسجيل وقت الاستدعاء."
-          : "Patient called — status updated and call time recorded."
+          ? "يرجى التأكد من وجود مريض وطبيب مسجلين أولاً."
+          : "Please ensure at least one patient and doctor exist first."
       );
+      return;
+    }
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patientId: selectedPatient, doctorId: selectedDoctor }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        entry?: RealQueueEntry;
+        trackingUrl?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.entry) {
+        setFeedback(data.message || (isAr ? "تعذّر إنشاء تذكرة الانتظار." : "Failed to create ticket."));
+        return;
+      }
+      if (data.trackingUrl) {
+        setCreatedTicket({ ticketCode: data.entry.ticketCode, trackingUrl: data.trackingUrl });
+      }
+      await refreshQueue();
+      setFeedback(
+        isAr
+          ? `تم إنشاء تذكرة الانتظار ${data.entry.ticketCode} بنجاح.`
+          : `Created waiting ticket ${data.entry.ticketCode}.`
+      );
+    } catch {
+      setFeedback(isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  function delayEntry(id: string) {
-    setEntries((prev) => {
-      const target = prev.find((e) => e.id === id);
-      if (!target) return prev;
-      return [...prev.filter((e) => e.id !== id), { ...target, status: "WAITING" }];
-    });
+  async function updateStatus(id: string, nextStatus: QueueStatus) {
+    try {
+      const res = await fetch(`/api/queue/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) {
+        setFeedback(isAr ? "تعذّر تحديث حالة الانتظار." : "Failed to update queue status.");
+        return;
+      }
+      if (nextStatus === "CALLED" && soundEnabled) playCallChime();
+      await refreshQueue();
+    } catch {
+      setFeedback(isAr ? "تعذّر الاتصال بالخادم." : "Unable to reach the server.");
+    }
   }
 
-  async function copyTrackingLink(entry: DemoQueueEntry) {
-    const url = `${origin}/queue/${entry.trackingToken}`;
+  async function copyTrackingLink(ticket: CreatedTicket) {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(ticket.trackingUrl);
       setFeedback(isAr ? "تم نسخ رابط المتابعة الآمن." : "Tracking link copied.");
     } catch {
-      setFeedback(url);
+      setFeedback(ticket.trackingUrl);
     }
   }
 
-  function buildWhatsAppQueueLink(entry: DemoQueueEntry): string {
-    const url = `${origin}/queue/${entry.trackingToken}`;
+  function buildWhatsAppQueueLink(ticket: CreatedTicket): string {
     const text = isAr
-      ? `رقم الانتظار الخاص بك: ${entry.ticketCode}\nتابع حالة دورك مباشرة عبر الرابط الآمن:\n${url}`
-      : `Your waiting ticket: ${entry.ticketCode}\nTrack your turn safely here:\n${url}`;
+      ? `رقم الانتظار الخاص بك: ${ticket.ticketCode}\nتابع حالة دورك مباشرة عبر الرابط الآمن:\n${ticket.trackingUrl}`
+      : `Your waiting ticket: ${ticket.ticketCode}\nTrack your turn safely here:\n${ticket.trackingUrl}`;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 
@@ -313,10 +283,9 @@ export function QueueView() {
           title={dict.nav.queue}
           subtitle={
             isAr
-              ? "إدارة غرفة الانتظار وإصدار تذاكر QR وروابط متابعة عامة دون تسجيل دخول للمرضى"
-              : "Manage waiting room queues, issue QR tickets, and share privacy-safe tracking links"
+              ? "إدارة غرفة الانتظار الحية وإصدار تذاكر QR وروابط متابعة عامة دون تسجيل دخول للمرضى"
+              : "Manage live waiting room queues, issue QR tickets, and share privacy-safe tracking links"
           }
-          badge={dict.brand.demoTag}
           actions={
             <button
               type="button"
@@ -338,15 +307,6 @@ export function QueueView() {
                     : "Sound alert off"}
               </span>
             </button>
-          }
-        />
-
-        <EmptyNotice
-          title={isAr ? "وضع المعاينة — المرحلة 4" : "Preview Mode — Stage 4"}
-          description={
-            isAr
-              ? "تم تجهيز مسارات الخادم (/api/queue) والبث الحي SSE (/api/queue/public/[token]/stream) مع تخزين تجزئة SHA-256 فقط لروابط المتابعة وإبطالها تلقائياً عند الانتهاء."
-              : "Server APIs (/api/queue) and live SSE stream (/api/queue/public/[token]/stream) are ready with SHA-256 token hashing and automatic revocation on completion."
           }
         />
 
@@ -376,11 +336,15 @@ export function QueueView() {
               onChange={(e) => setSelectedPatient(e.target.value)}
               className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
             >
-              {DEMO_PATIENTS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id} — {p.label[locale]}
-                </option>
-              ))}
+              {patients.length === 0 ? (
+                <option value="">{isAr ? "لا يوجد مرضى مسجلون" : "No patients"}</option>
+              ) : (
+                patients.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.fileCode} — {p.fullName}
+                  </option>
+                ))
+              )}
             </select>
           </label>
 
@@ -393,18 +357,23 @@ export function QueueView() {
               onChange={(e) => setSelectedDoctor(e.target.value)}
               className="h-10 rounded-xl border border-line bg-surface-raised/60 px-3 text-sm text-ink focus:border-accent-border focus:outline-none"
             >
-              {CLINIC_DOCTORS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name[locale]} — {d.specialty[locale]}
-                </option>
-              ))}
+              {doctors.length === 0 ? (
+                <option value="">{isAr ? "لا يوجد أطباء" : "No doctors"}</option>
+              ) : (
+                doctors.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.fullName}
+                  </option>
+                ))
+              )}
             </select>
           </label>
 
           <button
             type="button"
+            disabled={submitting || !selectedPatient || !selectedDoctor}
             onClick={handleAddToQueue}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-xs font-medium text-white hover:bg-accent-hover"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-60"
           >
             <Plus className="h-4 w-4" strokeWidth={1.6} />
             <span>{isAr ? "إضافة لقائمة الانتظار" : "Add to queue"}</span>
@@ -418,24 +387,24 @@ export function QueueView() {
               onClick={() => setDoctorFilter("all")}
               className={
                 doctorFilter === "all"
-                  ? "h-8 rounded-lg bg-accent-soft px-3 text-xs font-medium text-accent-ink border border-accent-border"
+                  ? "h-8 rounded-lg border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent-ink"
                   : "h-8 rounded-lg border border-line bg-surface px-3 text-xs text-ink-secondary hover:text-ink"
               }
             >
               {isAr ? "جميع الطوابير" : "All queues"}
             </button>
-            {CLINIC_DOCTORS.map((d) => (
+            {doctors.map((d) => (
               <button
                 key={d.id}
                 type="button"
                 onClick={() => setDoctorFilter(d.id)}
                 className={
                   doctorFilter === d.id
-                    ? "h-8 rounded-lg bg-accent-soft px-3 text-xs font-medium text-accent-ink border border-accent-border"
+                    ? "h-8 rounded-lg border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent-ink"
                     : "h-8 rounded-lg border border-line bg-surface px-3 text-xs text-ink-secondary hover:text-ink"
                 }
               >
-                {d.name[locale]}
+                {d.fullName}
               </button>
             ))}
           </div>
@@ -473,10 +442,16 @@ export function QueueView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {activeEntries.length === 0 ? (
+                {loading ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-10 text-center text-sm text-ink-muted">
-                      {dict.common.noResults}
+                      {isAr ? "جاري التحميل..." : "Loading..."}
+                    </td>
+                  </tr>
+                ) : activeEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-ink-muted">
+                      {isAr ? "لا توجد تذاكر انتظار مسجلة اليوم." : "No active queue entries today."}
                     </td>
                   </tr>
                 ) : (
@@ -488,18 +463,18 @@ export function QueueView() {
                       <td className="px-4 py-3">
                         <div className="flex flex-col leading-tight">
                           <span className="text-xs font-medium text-ink">
-                            {isAr ? entry.patientLabelAr : entry.patientLabelEn}
+                            {entry.patient.fullName}
                           </span>
                           <span className="font-mono text-[11px] text-ink-muted">
-                            <bdi dir="ltr">{entry.patientCode}</bdi>
+                            <bdi dir="ltr">{entry.patient.fileCode}</bdi>
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-xs text-ink-secondary">
-                        {isAr ? entry.doctorNameAr : entry.doctorNameEn}
+                        {entry.doctor.fullName}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-ink-secondary">
-                        <bdi dir="ltr">{entry.registeredAt}</bdi>
+                        <bdi dir="ltr">{entry.createdAt.slice(11, 16)}</bdi>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-ink tabular-nums">
                         {entry.aheadCount}
@@ -523,14 +498,6 @@ export function QueueView() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => delayEntry(entry.id)}
-                            title={isAr ? "تأجيل" : "Delay"}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-raised text-ink-secondary hover:text-ink"
-                          >
-                            <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            type="button"
                             onClick={() => updateStatus(entry.id, "COMPLETED")}
                             title={isAr ? "إكمال" : "Complete"}
                             className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-raised text-[var(--positive-text)] hover:border-[var(--positive-text)]/40"
@@ -544,14 +511,6 @@ export function QueueView() {
                             className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-raised text-[var(--danger-text)] hover:border-[var(--danger-text)]/40"
                           >
                             <XCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTicketEntry(entry)}
-                            title={isAr ? "التذكرة وQR" : "Ticket & QR"}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-raised text-ink-secondary hover:text-accent-ink"
-                          >
-                            <QrCode className="h-3.5 w-3.5" strokeWidth={1.5} />
                           </button>
                         </div>
                       </td>
@@ -578,9 +537,7 @@ export function QueueView() {
                     <span className="font-mono font-medium text-ink">
                       <bdi dir="ltr">{entry.ticketCode}</bdi>
                     </span>
-                    <span className="text-ink-muted">
-                      {isAr ? entry.doctorNameAr : entry.doctorNameEn}
-                    </span>
+                    <span className="text-ink-muted">{entry.doctor.fullName}</span>
                   </div>
                   <StatusBadge
                     label={statusLabel(entry.status)}
@@ -593,7 +550,7 @@ export function QueueView() {
         )}
       </div>
 
-      {ticketEntry && (
+      {createdTicket && (
         <section className="print-sheet mx-auto flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-accent-border bg-surface p-6 text-center">
           <SuriixLogo />
           <div className="flex flex-col gap-1">
@@ -601,7 +558,7 @@ export function QueueView() {
               {isAr ? "تذكرة انتظار" : "Waiting Ticket"}
             </span>
             <span className="font-mono text-4xl font-semibold text-accent-ink">
-              <bdi dir="ltr">{ticketEntry.ticketCode}</bdi>
+              <bdi dir="ltr">{createdTicket.ticketCode}</bdi>
             </span>
           </div>
 
@@ -609,7 +566,7 @@ export function QueueView() {
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={qrDataUrl}
-              alt={ticketEntry.ticketCode}
+              alt={createdTicket.ticketCode}
               className="h-44 w-44 rounded-xl border border-line bg-white p-2"
             />
           )}
@@ -623,7 +580,7 @@ export function QueueView() {
           <div className="no-print flex w-full flex-wrap items-center justify-center gap-2 pt-2">
             <button
               type="button"
-              onClick={() => copyTrackingLink(ticketEntry)}
+              onClick={() => copyTrackingLink(createdTicket)}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong"
             >
               <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -632,7 +589,7 @@ export function QueueView() {
             {qrDataUrl && (
               <a
                 href={qrDataUrl}
-                download={`${ticketEntry.ticketCode}-qr.png`}
+                download={`${createdTicket.ticketCode}-qr.png`}
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong"
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -640,7 +597,7 @@ export function QueueView() {
               </a>
             )}
             <a
-              href={buildWhatsAppQueueLink(ticketEntry)}
+              href={buildWhatsAppQueueLink(createdTicket)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent-ink hover:bg-accent hover:text-white"
